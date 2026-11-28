@@ -21,8 +21,8 @@ android {
         applicationId = "com.yg.storageisolation"
         minSdk = 30
         targetSdk = 35
-        versionCode = 13
-        versionName = "1.2.5"
+        versionCode = 14
+        versionName = "1.2.6"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

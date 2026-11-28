@@ -213,13 +213,46 @@ bool LabelAppTree(int fd, const std::string& context, unsigned depth, size_t& re
     return ok;
 }
 
+bool IsSupportedAppDataContext(const std::string& raw) {
+    size_t len = raw.size();
+    while (len > 0 && raw[len - 1] == '\0') --len;
+    const std::string ctx = raw.substr(0, len);
+    static constexpr const char kPrefix[] = "u:object_r:";
+    static constexpr size_t kPrefixLen = sizeof(kPrefix) - 1;
+    if (ctx.rfind(kPrefix, 0) != 0) return false;
+    const size_t colon = ctx.find(':', kPrefixLen);
+    if (colon == std::string::npos || colon == kPrefixLen) return false;
+    const std::string type = ctx.substr(kPrefixLen, colon - kPrefixLen);
+    for (unsigned char ch : type) {
+        if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+              (ch >= '0' && ch <= '9') || ch == '_')) {
+            return false;
+        }
+    }
+    static constexpr const char kAppSuffix[] = "_app_data_file";
+    static constexpr size_t kAppSuffixLen = sizeof(kAppSuffix) - 1;
+    const bool allowed_type =
+        type == "app_data_file" ||
+        type == "privapp_data_file" ||
+        type == "system_app_data_file" ||
+        (type.size() > kAppSuffixLen &&
+         type.compare(type.size() - kAppSuffixLen, kAppSuffixLen, kAppSuffix) == 0);
+    if (!allowed_type) return false;
+    const std::string level = ctx.substr(colon + 1);
+    if (level != "s0" && level.rfind("s0:", 0) != 0) return false;
+    for (unsigned char ch : level) {
+        if (ch <= 32 || ch >= 127) return false;
+    }
+    return true;
+}
+
 bool PrepareAppLabels(const pkg::IsolationPolicy& policy, const std::string& isolation_dir) {
     const std::string app_dir = "/data/user/" + std::to_string(policy.user_id()) + "/" + policy.package_name();
     char label[512];
     const ssize_t size = getxattr(app_dir.c_str(), "security.selinux", label, sizeof(label));
     if (size <= 0 || static_cast<size_t>(size) >= sizeof(label)) return false;
     const std::string context(label, static_cast<size_t>(size));
-    if (context.rfind("u:object_r:app_data_file:s0", 0) != 0) return false;
+    if (!IsSupportedAppDataContext(context)) return false;
     int fd = OpenDirectorySafely(isolation_dir);
     if (fd < 0) return false;
     size_t remaining = 10000;
