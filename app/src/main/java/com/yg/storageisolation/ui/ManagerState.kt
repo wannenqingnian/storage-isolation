@@ -830,6 +830,19 @@ class ManagerState(val context: Context, val client: DaemonClient, private val s
         historyLive = !more
         queryHistory(more)
     }
+    fun loadAllMonitorHistory() {
+        if (!connected || !historyMore || busy) return
+        task {
+            historyLive = false
+            var pages = 0
+            while (historyMore && logs.size < 4096 && pages < 40) {
+                val before = logs.size
+                queryHistory(true)
+                if (logs.size <= before) break
+                pages++
+            }
+        }
+    }
     fun monitorFilter(filter: MonitorReadRequest) = task("筛选条件已应用") {
         persist(local.toBuilder().setMonitorFilter(filter.toBuilder().clearBeforeSequence().clearAfterSequence()).build())
         historyLive = true

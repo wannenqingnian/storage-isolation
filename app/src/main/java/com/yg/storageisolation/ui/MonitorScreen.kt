@@ -158,7 +158,10 @@ internal fun extractPublicRelativeFolder(path: String, isDirectory: Boolean): St
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun MonitorScreen(state: ManagerState) {
+internal fun MonitorScreen(
+    state: ManagerState,
+    openApp: (ManagedApp) -> Unit = { state.monitorAppDetails(it) },
+) {
     var settings by remember { mutableStateOf(false) }
     var more by remember { mutableStateOf(false) }
     var help by remember { mutableStateOf(false) }
@@ -209,6 +212,11 @@ internal fun MonitorScreen(state: ManagerState) {
             else -> true
         }
         matchesSearch && matchesQuick
+    }
+    LaunchedEffect(search, state.historyMore) {
+        if (search.isNotBlank() && state.historyMore && !state.busy) {
+            state.loadAllMonitorHistory()
+        }
     }
     LaunchedEffect(visibleRecords) {
         state.ensureIconsForPackages(visibleRecords.map { it.packageName })
@@ -532,18 +540,14 @@ internal fun MonitorScreen(state: ManagerState) {
                         AppText("应用：${record.packageName.ifEmpty { "未知" }}\nUID ${record.uid} · PID ${record.pid}")
                         if (app != null && appSupported && state.connected) {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                                if (!appIsolated) {
-                                    Button(
-                                        onClick = {
-                                            val current = state.policyFor(app)
-                                            val dirs = if (current.templateIdsCount > 0) current.directWhitelistDirsList else current.whitelistDirsList
-                                            state.saveApp(app, true, dirs, current.templateIdsList)
-                                            selected = null
-                                        },
-                                        enabled = !state.busy,
-                                        modifier = Modifier.weight(1f),
-                                    ) { AppText("开启隔离") }
-                                }
+                                Button(
+                                    onClick = {
+                                        selected = null
+                                        openApp(app)
+                                    },
+                                    enabled = !state.busy,
+                                    modifier = Modifier.weight(1f),
+                                ) { AppText(if (appIsolated) "隔离配置" else "开启隔离") }
                                 if (relativeFolder != null && !alreadyAllowed) {
                                     OutlinedButton(
                                         onClick = {
@@ -568,7 +572,7 @@ internal fun MonitorScreen(state: ManagerState) {
                         (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("文件路径", record.path))
                         state.notice = "路径已复制"
                     }) { AppText("复制路径") }
-                    if (app != null) TextButton(onClick = { selected = null; state.monitorAppDetails(app) }) { AppText("应用详情") }
+                    if (app != null) TextButton(onClick = { selected = null; openApp(app) }) { AppText("应用详情") }
                 }
             },
         )

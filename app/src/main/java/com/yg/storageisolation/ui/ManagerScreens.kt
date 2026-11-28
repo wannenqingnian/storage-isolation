@@ -115,6 +115,7 @@ fun ManagerScreens(state: ManagerState) {
     var selectedUserId by rememberSaveable { mutableStateOf(state.userId) }
     var filesParent by rememberSaveable { mutableStateOf("overview") }
     var libraryParent by rememberSaveable { mutableStateOf("overview") }
+    var detailParent by rememberSaveable { mutableStateOf("apps") }
     var shared by rememberSaveable { mutableStateOf(true) }
     var relative by rememberSaveable { mutableStateOf("") }
     val app = (state.apps + state.otherUserApps).firstOrNull {
@@ -126,7 +127,13 @@ fun ManagerScreens(state: ManagerState) {
         if (page in setOf("apps", "detail", "monitor", "space", "export", "library")) state.prepareAppList()
     }
     LaunchedEffect(state.monitorDetailPackage) {
-        state.monitorDetailPackage?.let { selectedPackage = it; selectedUserId = state.userId; page = "detail"; state.monitorDetailPackage = null }
+        state.monitorDetailPackage?.let {
+            detailParent = page
+            selectedPackage = it
+            selectedUserId = state.userId
+            page = "detail"
+            state.monitorDetailPackage = null
+        }
     }
     LaunchedEffect(state.monitorFilterJump) {
         state.monitorFilterJump?.let { page = "monitor"; state.monitorFilterJump = null }
@@ -151,7 +158,15 @@ fun ManagerScreens(state: ManagerState) {
         page = "files"
     }
     val secondary = page in listOf("detail", "files", "space", "export", "library")
-    fun back() { page = when (page) { "files" -> filesParent; "space", "export" -> "overview"; "library" -> libraryParent; else -> "apps" } }
+    fun back() {
+        page = when (page) {
+            "detail" -> detailParent
+            "files" -> filesParent
+            "space", "export" -> "overview"
+            "library" -> libraryParent
+            else -> "apps"
+        }
+    }
     BackHandler(secondary) { back() }
     LaunchedEffect(state.notice) {
         if (state.notice.isNotEmpty()) {
@@ -284,7 +299,7 @@ fun ManagerScreens(state: ManagerState) {
                         "overview" -> Overview(
                             state = state,
                             openApps = { page = "apps" },
-                            openApp = { selectedPackage = it.packageName; selectedUserId = it.uid / 100000; page = "detail" },
+                            openApp = { detailParent = "overview"; selectedPackage = it.packageName; selectedUserId = it.uid / 100000; page = "detail" },
                             openMonitor = { page = "monitor" },
                             files = { files(null, true) },
                             space = { page = "space" },
@@ -296,12 +311,17 @@ fun ManagerScreens(state: ManagerState) {
                             state = state,
                             library = { libraryParent = "apps"; page = "library" },
                             openFiles = { files(it, false) },
-                            select = { selectedPackage = it.packageName; selectedUserId = it.uid / 100000; page = "detail" },
+                            select = { detailParent = "apps"; selectedPackage = it.packageName; selectedUserId = it.uid / 100000; page = "detail" },
                         )
                         "detail" -> if (app != null) AppDetails(state, app) { files(app, false) }
                         else EmptyState("应用已不可用", "请返回应用列表并刷新。")
                         "export" -> ExportScreen(state)
-                        "monitor" -> MonitorScreen(state)
+                        "monitor" -> MonitorScreen(state) {
+                            detailParent = "monitor"
+                            selectedPackage = it.packageName
+                            selectedUserId = it.uid / 100000
+                            page = "detail"
+                        }
                         "library" -> RuleLibraryScreen(state)
                         "settings" -> SettingsScreen(
                             state = state,
