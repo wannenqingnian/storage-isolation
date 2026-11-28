@@ -9,6 +9,13 @@ import yg.storage_isolation.v1.ManagerBackup
 import yg.storage_isolation.v1.ManagerSettings
 
 class UpdateCheckerTest {
+    @Test fun `default repository is used when value is blank`() {
+        assertEquals("wannenqingnian/storage-isolation", UpdateChecker.DEFAULT_REPOSITORY)
+        assertEquals("wannenqingnian/storage-isolation", UpdateChecker.effectiveRepository(""))
+        assertEquals("wannenqingnian/storage-isolation", UpdateChecker.effectiveRepository("   "))
+        assertEquals("owner/repository", UpdateChecker.effectiveRepository(" owner/repository "))
+    }
+
     @Test fun `repository normalization accepts common GitHub forms`() {
         assertEquals("owner/repository", UpdateChecker.normalizeRepository("owner/repository"))
         assertEquals("owner/repository", UpdateChecker.normalizeRepository(" owner/repository/ "))

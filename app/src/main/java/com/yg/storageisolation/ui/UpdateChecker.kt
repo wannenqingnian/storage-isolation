@@ -13,6 +13,11 @@ data class UpdateInfo(
 )
 
 internal object UpdateChecker {
+    const val DEFAULT_REPOSITORY = "wannenqingnian/storage-isolation"
+
+    fun effectiveRepository(value: String): String =
+        value.trim().ifEmpty { DEFAULT_REPOSITORY }
+
     fun normalizeRepository(value: String): String {
         val text = value.trim().removeSuffix("/")
         require(text.isNotEmpty()) { "请先填写 GitHub 发布仓库，例如 owner/repository" }

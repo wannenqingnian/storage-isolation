@@ -2680,18 +2680,23 @@ private fun CompatSettingsPage(state: ManagerState, initial: ManagerSettings, cl
     var retention by remember(initial) { mutableStateOf(initial.monitorConfig.retention) }
     var updateOnLaunch by remember(initial) { mutableStateOf(initial.updateCheckOnLaunch) }
     var updateChannel by remember(initial) { mutableStateOf(initial.updateChannel) }
-    var updateRepository by remember(initial) { mutableStateOf(initial.updateRepository) }
+    var updateRepository by remember(initial) {
+        mutableStateOf(UpdateChecker.effectiveRepository(initial.updateRepository))
+    }
     EditorPage(
         title = "兼容、保留期限与更新",
         close = close,
         save = {
             val monitor = initial.monitorConfig.toBuilder().setRetention(retention).build()
+            val normalizedRepository = UpdateChecker.effectiveRepository(updateRepository).let { repo ->
+                runCatching { UpdateChecker.normalizeRepository(repo) }.getOrDefault(repo)
+            }
             state.savePresentationSettings(
                 initial.toBuilder()
                     .setFuseFixerEnabled(fuseFixer)
                     .setUpdateCheckOnLaunch(updateOnLaunch)
                     .setUpdateChannel(updateChannel)
-                    .setUpdateRepository(updateRepository.trim())
+                    .setUpdateRepository(normalizedRepository)
                     .setMonitorConfig(monitor)
                     .build(),
             )
@@ -2734,11 +2739,16 @@ private fun CompatSettingsPage(state: ManagerState, initial: ManagerSettings, cl
                 Modifier.fillMaxWidth(),
                 label = { AppText("GitHub 更新仓库") },
                 singleLine = true,
-                placeholder = { AppText("owner/repository") },
+                placeholder = { AppText(UpdateChecker.DEFAULT_REPOSITORY) },
             )
             OutlinedButton(
-                onClick = { state.checkForUpdates(updateRepository.trim(), updateChannel == 1) },
-                enabled = !state.busy && updateRepository.isNotBlank(),
+                onClick = {
+                    state.checkForUpdates(
+                        UpdateChecker.effectiveRepository(updateRepository),
+                        updateChannel == 1,
+                    )
+                },
+                enabled = !state.busy,
                 modifier = Modifier.fillMaxWidth(),
             ) { AppText("立即检查更新") }
             if (state.updateError.isNotEmpty()) AppText(state.updateError, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)

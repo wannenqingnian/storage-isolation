@@ -310,9 +310,10 @@ class ManagerState(val context: Context, val client: DaemonClient, private val s
             scope.launch { runCatching { loadApps() } }
         }
         val configured = settings.takeUnless { it == ManagerSettings.getDefaultInstance() } ?: local.settings
-        if (configured.updateCheckOnLaunch && configured.updateRepository.isNotBlank()) {
+        if (configured.updateCheckOnLaunch) {
+            val repo = UpdateChecker.effectiveRepository(configured.updateRepository)
             scope.launch {
-                runCatching { performUpdateCheck(configured.updateRepository, configured.updateChannel == 1) }
+                runCatching { performUpdateCheck(repo, configured.updateChannel == 1) }
                     .onFailure { updateError = it.message ?: "检查更新失败" }
             }
         }
@@ -923,10 +924,11 @@ class ManagerState(val context: Context, val client: DaemonClient, private val s
 
     private suspend fun performUpdateCheck(repository: String, prerelease: Boolean) {
         val packageInfo = context.packageManager.getPackageInfo(context.packageName, 0)
+        val effectiveRepository = UpdateChecker.effectiveRepository(repository)
         updateError = ""
         updateInfo = withContext(Dispatchers.IO) {
             UpdateChecker.check(
-                repository,
+                effectiveRepository,
                 prerelease,
                 packageInfo.versionName ?: "0",
             )
