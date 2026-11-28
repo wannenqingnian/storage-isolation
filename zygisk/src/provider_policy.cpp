@@ -71,6 +71,9 @@ std::vector<std::string> MediaRoots(const std::string& uri) {
     if (category == "downloads") {
         return {"Download"};
     }
+    if (category == "file") {
+        return {"DCIM", "Pictures", "Movies", "Download", "Documents"};
+    }
     if (category == "files") {
         return {"Download", "Documents"};
     }
