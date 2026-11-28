@@ -1,0 +1,2 @@
+# Explicitly shared subtrees use the existing public-storage label on the backing filesystem.
+allow fuse labeledfs filesystem associate
