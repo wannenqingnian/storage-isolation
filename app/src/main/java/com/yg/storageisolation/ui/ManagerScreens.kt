@@ -347,6 +347,14 @@ fun ManagerScreens(state: ManagerState) {
     }
     }
     FileDialogs(state)
+    state.pendingPolicySync?.let { (source, candidates) ->
+        RelatedPolicySyncDialog(
+            state = state,
+            source = source,
+            candidates = candidates,
+            onDismiss = { state.pendingPolicySync = null },
+        )
+    }
     state.mediaPreview?.let { request -> MediaPreview(state, request) { state.mediaPreview = null } }
     if (state.preview != null) AlertDialog(
         onDismissRequest = { state.preview = null },
@@ -822,7 +830,7 @@ private fun Applications(
     var batchMode by rememberSaveable { mutableStateOf(false) }
     var selectedPackages by rememberSaveable { mutableStateOf(emptyList<String>()) }
     var batchTemplateDialog by remember { mutableStateOf(false) }
-    var pendingLinkedIsolation by remember { mutableStateOf<Pair<ManagedApp, List<RelatedIsolationCandidate>>?>(null) }
+    var pendingLinkedIsolation by remember { mutableStateOf<PendingRelatedIsolation?>(null) }
     val reviewed = remember(state.local) { state.local.localRulesList.filter { it.trusted }.map { it.packageName }.toSet() }
     val options = remember(query, sourceFilter, isolationFilter, runningOnly, storageOnly, reviewedOnly, sortMode, sortDescending) {
         AppFilterOptions(query, sourceFilter, isolationFilter, runningOnly, storageOnly, reviewedOnly, sortMode, sortDescending)
@@ -863,9 +871,14 @@ private fun Applications(
     val listState = rememberLazyListState()
     val coroutineScope = rememberCoroutineScope()
     val showScrollTop by remember { derivedStateOf { listState.firstVisibleItemIndex > 3 } }
-    LaunchedEffect(sourceFilter, isolationFilter, runningOnly, storageOnly, reviewedOnly, sortMode, sortDescending, query.trim()) {
-        if (listState.firstVisibleItemIndex > 0) {
-            listState.scrollToItem(0)
+    val filterKey = "$sourceFilter|$isolationFilter|$runningOnly|$storageOnly|$reviewedOnly|$sortMode|$sortDescending|${query.trim()}"
+    var lastFilterKey by rememberSaveable { mutableStateOf(filterKey) }
+    LaunchedEffect(filterKey) {
+        if (lastFilterKey != filterKey) {
+            lastFilterKey = filterKey
+            if (listState.firstVisibleItemIndex > 0) {
+                listState.scrollToItem(0)
+            }
         }
     }
 
@@ -1170,13 +1183,28 @@ private fun Applications(
                         Switch(
                             checked = rule != null && !rule.disabled,
                             onCheckedChange = { enable ->
-                                val related = if (enable) findRelatedAppsForIsolation(app, state.displayedApps, state.rules.rulesList) else emptyList()
+                                val related = findRelatedAppsForIsolation(app, state.displayedApps, state.rules.rulesList)
                                 if (enable && (app.system || related.isNotEmpty())) {
-                                    pendingLinkedIsolation = app to related
+                                    pendingLinkedIsolation = PendingRelatedIsolation(app, related, enabling = true)
+                                } else if (!enable) {
+                                    val isolatedRelated = related.filter { cand ->
+                                        val r = state.ruleFor(cand.app)
+                                        r != null && !r.disabled
+                                    }
+                                    if (isolatedRelated.isNotEmpty()) {
+                                        pendingLinkedIsolation = PendingRelatedIsolation(app, isolatedRelated, enabling = false)
+                                    } else {
+                                        state.saveApp(
+                                            app,
+                                            false,
+                                            rule?.policy?.let { p -> if (p.templateIdsCount > 0) p.directWhitelistDirsList else p.whitelistDirsList }
+                                                ?: emptyList(),
+                                        )
+                                    }
                                 } else {
                                     state.saveApp(
                                         app,
-                                        enable,
+                                        true,
                                         rule?.policy?.let { p -> if (p.templateIdsCount > 0) p.directWhitelistDirsList else p.whitelistDirsList }
                                             ?: emptyList(),
                                     )
@@ -1282,11 +1310,12 @@ private fun Applications(
         )
     }
 
-    pendingLinkedIsolation?.let { (target, candidates) ->
+    pendingLinkedIsolation?.let { pending ->
         RelatedIsolationDialog(
             state = state,
-            target = target,
-            candidates = candidates,
+            target = pending.target,
+            candidates = pending.candidates,
+            enabling = pending.enabling,
             onDismiss = { pendingLinkedIsolation = null },
         )
     }
@@ -1375,7 +1404,7 @@ private fun AppDetails(state: ManagerState, app: ManagedApp, files: () -> Unit) 
     var choosingTemplates by remember { mutableStateOf(false) }
     var sharing by remember { mutableStateOf(false) }
     var manual by remember { mutableStateOf(false) }
-    var pendingLinkedIsolation by remember { mutableStateOf<List<RelatedIsolationCandidate>?>(null) }
+    var pendingLinkedIsolation by remember { mutableStateOf<PendingRelatedIsolation?>(null) }
     var viewingSharedUidApps by remember { mutableStateOf(false) }
     val sharedUidOthers = remember(app, state.apps, state.otherUserApps) {
         val pool = if (app.uid / 100000 == state.userId) state.apps else state.otherUserApps
@@ -1413,11 +1442,21 @@ private fun AppDetails(state: ManagerState, app: ManagedApp, files: () -> Unit) 
                     Switch(
                         checked = enabled,
                         onCheckedChange = { value ->
-                            val related = if (value) findRelatedAppsForIsolation(app, state.displayedApps, state.rules.rulesList) else emptyList()
+                            val related = findRelatedAppsForIsolation(app, state.displayedApps, state.rules.rulesList)
                             if (value && (app.system || related.isNotEmpty())) {
-                                pendingLinkedIsolation = related
+                                pendingLinkedIsolation = PendingRelatedIsolation(app, related, enabling = true)
+                            } else if (!value) {
+                                val isolatedRelated = related.filter { cand ->
+                                    val r = state.ruleFor(cand.app)
+                                    r != null && !r.disabled
+                                }
+                                if (isolatedRelated.isNotEmpty()) {
+                                    pendingLinkedIsolation = PendingRelatedIsolation(app, isolatedRelated, enabling = false)
+                                } else {
+                                    state.saveApp(app, false, directDirs, currentIds)
+                                }
                             } else {
-                                state.saveApp(app, value, directDirs, currentIds)
+                                state.saveApp(app, true, directDirs, currentIds)
                             }
                         },
                         enabled = state.connected && !state.busy && app.uid % 100000 in 10000..19999,
@@ -1711,11 +1750,12 @@ private fun AppDetails(state: ManagerState, app: ManagedApp, files: () -> Unit) 
         )
     }
 
-    pendingLinkedIsolation?.let { candidates ->
+    pendingLinkedIsolation?.let { pending ->
         RelatedIsolationDialog(
             state = state,
-            target = app,
-            candidates = candidates,
+            target = pending.target,
+            candidates = pending.candidates,
+            enabling = pending.enabling,
             onDismiss = { pendingLinkedIsolation = null },
         )
     }
@@ -1725,26 +1765,48 @@ private fun AppDetails(state: ManagerState, app: ManagedApp, files: () -> Unit) 
     if (sharing) AppSharingEditor(state, app) { sharing = false }
 }
 
+private data class PendingRelatedIsolation(
+    val target: ManagedApp,
+    val candidates: List<RelatedIsolationCandidate>,
+    val enabling: Boolean,
+)
+
 @Composable
 private fun RelatedIsolationDialog(
     state: ManagerState,
     target: ManagedApp,
     candidates: List<RelatedIsolationCandidate>,
+    enabling: Boolean,
     onDismiss: () -> Unit,
 ) {
-    var chosen by remember(target.packageName, candidates) {
-        mutableStateOf(candidates.filter { it.defaultChecked }.map { it.app.packageName }.toSet())
+    var chosen by remember(target.packageName, candidates, enabling) {
+        mutableStateOf(
+            candidates.filter { if (enabling) it.defaultChecked else true }
+                .map { it.app.packageName }
+                .toSet(),
+        )
+    }
+    var syncConfig by remember(target.packageName, candidates, enabling) {
+        mutableStateOf(true)
     }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { AppText(if (target.system) "隔离系统应用确认" else "关联应用隔离提示") },
+        title = {
+            AppText(
+                when {
+                    !enabling -> "取消关联应用隔离确认"
+                    target.system -> "隔离系统应用确认"
+                    else -> "关联应用隔离提示"
+                },
+            )
+        },
         text = {
             Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 AppText(
-                    if (target.system) {
-                        "「${target.name}」是系统应用。如果其他系统组件与它读写共同目录或共享 UID，只隔离其中一个可能导致读写失败或异常。请确认是否一并开启隔离："
-                    } else {
-                        "检测到与「${target.name}」共享 UID 或读取共享目录的关联应用，建议一并确认："
+                    when {
+                        !enabling -> "检测到「${target.name}」有以下已开启隔离的关联组件，取消隔离时建议全部一并取消："
+                        target.system -> "「${target.name}」是系统应用。如果其他系统组件与它读写共同目录或共享 UID，只隔离其中一个可能导致读写失败或异常。请确认是否一并开启隔离："
+                        else -> "检测到与「${target.name}」共享 UID 或读取共享目录的关联应用，建议一并确认："
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1772,6 +1834,21 @@ private fun RelatedIsolationDialog(
                             }
                         }
                     }
+                    if (enabling && chosen.isNotEmpty()) {
+                        HorizontalDivider(color = LocalStatusPalette.current.cardBorder)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { syncConfig = !syncConfig }
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Checkbox(checked = syncConfig, onCheckedChange = { syncConfig = it })
+                            AppText("同时将「${target.name}」的隔离配置同步到所选关联组件", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
                 }
             }
         },
@@ -1782,15 +1859,26 @@ private fun RelatedIsolationDialog(
                     if (extras.isEmpty()) {
                         val current = state.policyFor(target)
                         val dirs = if (current.templateIdsCount > 0) current.directWhitelistDirsList else current.whitelistDirsList
-                        state.saveApp(target, true, dirs, current.templateIdsList)
+                        state.saveApp(target, enabling, dirs, current.templateIdsList)
                     } else {
-                        state.batchSetIsolation(listOf(target) + extras, true)
+                        state.batchSetIsolation(
+                            targets = listOf(target) + extras,
+                            enabled = enabling,
+                            copyPolicyFrom = if (enabling && syncConfig) target else null,
+                        )
                     }
                     onDismiss()
                 },
                 enabled = !state.busy,
             ) {
-                AppText(if (chosen.isEmpty()) "确认隔离" else "一并隔离 (${chosen.size + 1})")
+                AppText(
+                    when {
+                        !enabling && chosen.isEmpty() -> "确认取消隔离"
+                        !enabling -> "全部取消隔离 (${chosen.size + 1})"
+                        chosen.isEmpty() -> "确认隔离"
+                        else -> "一并隔离 (${chosen.size + 1})"
+                    },
+                )
             }
         },
         dismissButton = {
@@ -1799,12 +1887,76 @@ private fun RelatedIsolationDialog(
                     TextButton(onClick = {
                         val current = state.policyFor(target)
                         val dirs = if (current.templateIdsCount > 0) current.directWhitelistDirsList else current.whitelistDirsList
-                        state.saveApp(target, true, dirs, current.templateIdsList)
+                        state.saveApp(target, enabling, dirs, current.templateIdsList)
                         onDismiss()
-                    }) { AppText("仅隔离当前") }
+                    }) { AppText(if (enabling) "仅隔离当前" else "仅取消当前") }
                 }
                 TextButton(onClick = onDismiss) { AppText("取消") }
             }
+        },
+    )
+}
+
+@Composable
+private fun RelatedPolicySyncDialog(
+    state: ManagerState,
+    source: ManagedApp,
+    candidates: List<RelatedIsolationCandidate>,
+    onDismiss: () -> Unit,
+) {
+    var chosen by remember(source.packageName, candidates) {
+        mutableStateOf(candidates.map { it.app.packageName }.toSet())
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { AppText("同步配置到关联组件？") },
+        text = {
+            Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                AppText(
+                    "检测到以下已开启隔离的关联组件尚未同步「${source.name}」的最新隔离配置（目录、模板与高级规则），是否一并应用相同配置？",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                for (item in candidates) {
+                    val isChecked = item.app.packageName in chosen
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { chosen = if (isChecked) chosen - item.app.packageName else chosen + item.app.packageName }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Checkbox(checked = isChecked, onCheckedChange = {
+                            chosen = if (it) chosen + item.app.packageName else chosen - item.app.packageName
+                        })
+                        Column(Modifier.weight(1f)) {
+                            AppText(item.app.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            AppText(item.reason, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val extras = candidates.filter { it.app.packageName in chosen }.map { it.app }
+                    if (extras.isNotEmpty()) {
+                        state.batchSetIsolation(
+                            targets = extras,
+                            enabled = true,
+                            copyPolicyFrom = source,
+                        )
+                    }
+                    onDismiss()
+                },
+                enabled = chosen.isNotEmpty() && !state.busy,
+            ) { AppText("同步相同配置 (${chosen.size})") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { AppText("暂不同步") }
         },
     )
 }

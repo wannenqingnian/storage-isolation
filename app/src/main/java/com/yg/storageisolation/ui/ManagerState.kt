@@ -134,6 +134,7 @@ class ManagerState(val context: Context, val client: DaemonClient, private val s
     init { AppLogger.init(context) }
     var monitorDetailPackage by mutableStateOf<String?>(null)
     var monitorFilterJump by mutableStateOf<String?>(null)
+    internal var pendingPolicySync by mutableStateOf<Pair<ManagedApp, List<RelatedIsolationCandidate>>?>(null)
     fun monitorAppDetails(app: ManagedApp) { monitorDetailPackage = app.packageName }
     fun openMonitorForApp(app: ManagedApp) {
         val nextFilter = local.monitorFilter.toBuilder()
@@ -585,21 +586,21 @@ class ManagerState(val context: Context, val client: DaemonClient, private val s
         notice = if (stopped) "已停止 ${app.name}" else "未能停止 ${app.name}，请检查 root 授权"
     }
 
-    fun batchSetIsolation(targets: List<ManagedApp>, enabled: Boolean) = task {
+    fun batchSetIsolation(targets: List<ManagedApp>, enabled: Boolean, copyPolicyFrom: ManagedApp? = null) = task {
         check(connected) { "服务未连接" }
         val valid = targets.filter { it.uid % 100000 in 10000..19999 }
         require(valid.isNotEmpty()) { "未选择可配置的应用" }
         val userApps = if (valid.first().uid / 100000 == userId) apps else otherUserApps
+        val sharedBase = if (enabled && copyPolicyFrom != null) policyFor(copyPolicyFrom) else null
         var updated = rules.rulesList
         val stopByUser = LinkedHashMap<Int, LinkedHashSet<String>>()
         for (app in valid) {
-            val current = policyFor(app)
+            val current = sharedBase ?: policyFor(app)
             val dirs = if (current.templateIdsCount > 0) current.directWhitelistDirsList else current.whitelistDirsList
             val policy = LocalRules.expand(
                 current.toBuilder()
                     .clearWhitelistDirs().addAllWhitelistDirs(dirs)
                     .clearDirectWhitelistDirs().addAllDirectWhitelistDirs(dirs)
-                    .setProvider(current.provider.toBuilder().setRestrictMedia(true).setRestrictDownloads(true))
                     .build(),
                 local.folderTemplatesList,
             )
@@ -617,7 +618,11 @@ class ManagerState(val context: Context, val client: DaemonClient, private val s
         withContext(Dispatchers.IO) {
             for ((uidUser, pkgs) in stopByUser) DaemonLauncher.forceStopPackages(pkgs.toList(), uidUser)
         }
-        notice = if (enabled) "已为 ${valid.size} 个应用开启隔离" else "已为 ${valid.size} 个应用关闭隔离"
+        notice = when {
+            enabled && copyPolicyFrom != null -> "已为 ${valid.size} 个关联应用开启隔离并应用相同配置"
+            enabled -> "已为 ${valid.size} 个应用开启隔离"
+            else -> "已为 ${valid.size} 个应用取消隔离"
+        }
     }
 
     fun batchApplyTemplates(targets: List<ManagedApp>, templateIds: Collection<String>, enableIsolation: Boolean = true) = task {
@@ -638,7 +643,6 @@ class ManagerState(val context: Context, val client: DaemonClient, private val s
                     .clearWhitelistDirs().addAllWhitelistDirs(dirs)
                     .clearDirectWhitelistDirs().addAllDirectWhitelistDirs(dirs)
                     .clearTemplateIds().addAllTemplateIds(mergedTemplates)
-                    .setProvider(current.provider.toBuilder().setRestrictMedia(true).setRestrictDownloads(true))
                     .build(),
                 local.folderTemplatesList,
             )
@@ -683,9 +687,7 @@ class ManagerState(val context: Context, val client: DaemonClient, private val s
     }
 
     internal suspend fun savePolicyNow(app: ManagedApp, enabled: Boolean, rawPolicy: IsolationPolicy, config: ManagerBackup = local): Boolean {
-        val policy = rawPolicy.toBuilder()
-            .setProvider(rawPolicy.provider.toBuilder().setRestrictMedia(true).setRestrictDownloads(true))
-            .build()
+        val policy = rawPolicy
         ManagerValidation.policy(policy)
         val before = policyFor(app)
         val previous = rules.rulesList
@@ -735,6 +737,21 @@ class ManagerState(val context: Context, val client: DaemonClient, private val s
             }
         }
         runtime = client.call(MsgType.MSG_MANAGER_RUNTIME) { ManagerRuntime.parseFrom(it.payload) }
+        if (enabled) {
+            val normalizedSaved = policy.toBuilder().setPackageName("").setUserId(0).build()
+            val unsynced = findRelatedAppsForIsolation(app, userApps.ifEmpty { listOf(app) }, updated)
+                .filter { cand ->
+                    cand.app.uid != app.uid && updated.any { r ->
+                        r.policy.packageName == cand.app.packageName &&
+                            r.policy.userId == cand.app.uid / 100000 &&
+                            !r.disabled &&
+                            r.policy.toBuilder().setPackageName("").setUserId(0).build() != normalizedSaved
+                    }
+                }
+            if (unsynced.isNotEmpty()) {
+                pendingPolicySync = app to unsynced
+            }
+        }
         return withContext(Dispatchers.IO) {
             DaemonLauncher.forceStopPackages(affectedApps.map(ManagedApp::packageName), app.uid / 100000)
         }

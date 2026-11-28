@@ -55,6 +55,8 @@ internal class PolicyDraft(val initial: IsolationPolicy) {
     var templateIds by mutableStateOf(initial.templateIdsList.toSet())
     var location by mutableStateOf(initial.storageLocationValue)
     val shared = initial.sharedFoldersList.toMutableStateList()
+    var restrictMedia by mutableStateOf(initial.provider.restrictMedia)
+    var restrictDownloads by mutableStateOf(initial.provider.restrictDownloads)
     var mediaTarget by mutableStateOf(initial.provider.mediaTargetDir)
     var downloadTarget by mutableStateOf(initial.provider.downloadTargetDir)
     var rename by mutableStateOf(initial.repairRename)
@@ -81,8 +83,11 @@ internal class PolicyDraft(val initial: IsolationPolicy) {
                 .clearReadonlyDirs().addAllReadonlyDirs(readonlyValidated)
                 .setStorageLocation(StorageLocation.forNumber(location) ?: error("存储位置无效"))
                 .setProvider(
-                    ProviderPolicy.newBuilder().setRestrictMedia(true).setRestrictDownloads(true)
-                        .setMediaTargetDir(mediaTarget.trim()).setDownloadTargetDir(downloadTarget.trim()),
+                    ProviderPolicy.newBuilder()
+                        .setRestrictMedia(restrictMedia)
+                        .setRestrictDownloads(restrictDownloads)
+                        .setMediaTargetDir(mediaTarget.trim())
+                        .setDownloadTargetDir(downloadTarget.trim()),
                 )
                 .setRepairRename(rename).setRepairInteraction(interaction).setRestoreMounts(restoreMounts).build(),
             templates,
@@ -247,6 +252,22 @@ internal fun PolicyFields(state: ManagerState, draft: PolicyDraft, app: ManagedA
             ToggleLine("旧版文件共享兼容设置（仅备份）", draft.interaction) { draft.interaction = it }
             ToggleLine("自动恢复被改变的隔离挂载", draft.restoreMounts) { draft.restoreMounts = it }
         }
+    }
+    SectionCard {
+        Heading("系统提供程序限制")
+        ToggleLine("限制媒体库（MediaStore）访问", draft.restrictMedia) { draft.restrictMedia = it }
+        AppText(
+            "过滤该应用通过系统媒体库查询或写入公共相册与音视频。系统相机等依赖原始媒体库写入（如 ProXDR）的应用建议关闭。",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        HorizontalDivider(color = LocalStatusPalette.current.cardBorder)
+        ToggleLine("限制下载管理器访问", draft.restrictDownloads) { draft.restrictDownloads = it }
+        AppText(
+            "限制该应用通过系统下载提供程序访问未放行的下载目录。",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 
     if (addingShare) ShareEditor(state, draft.initial.userId, draft.initial.packageName) { value -> if (value != null) draft.shared += value; addingShare = false }

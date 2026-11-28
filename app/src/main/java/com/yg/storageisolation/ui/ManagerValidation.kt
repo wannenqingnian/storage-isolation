@@ -12,14 +12,14 @@ import yg.storage_isolation.v1.PathMapping
 
 object ManagerValidation {
     fun isSupportedDaemonVersion(version: String): Boolean {
-        val parts = version.substringBefore('-').substringBefore('+').split('.').map { it.toIntOrNull() }
+        val parts = version.trim().removePrefix("v").substringBefore('-').substringBefore('+').split('.').map { it.toIntOrNull() }
         return parts.size == 3 && parts.all { it != null && it >= 0 } &&
             (parts[0]!! > 0 || parts[1]!! > 8 || (parts[1] == 8 && parts[2]!! >= 4))
     }
 
     fun requireRuleFormatSupport(current: ManagerRules, updated: List<ManagerRule>) {
         if (!current.moduleInstalled || updated.none { rule -> rule.policy.whitelistDirsList.any { ' ' in it || '"' in it } }) return
-        val parts = current.moduleVersion.substringBefore('-').substringBefore('+').split('.').map { it.toIntOrNull() }
+        val parts = current.moduleVersion.trim().removePrefix("v").substringBefore('-').substringBefore('+').split('.').map { it.toIntOrNull() }
         val supported = parts.size == 3 && parts.all { it != null && it >= 0 } &&
             (parts[0]!! > 0 || parts[1]!! > 8 || parts[1] == 8 && parts[2]!! >= 2)
         require(supported) { "请先更新配套模块至 0.8.2 或更新版并重启，再保存含空格或引号的目录" }

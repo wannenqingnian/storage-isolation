@@ -1215,6 +1215,11 @@ jboolean HookTransactNative(JNIEnv* env, jobject proxy, jint code, jobject data,
     request.kind = ClassifyProviderUri(uri);
     request.action = ActionForCode(code);
     request.uri = uri;
+    if ((request.kind == ProviderKind::kMedia && !app_policy.provider().restrict_media()) ||
+        (request.kind == ProviderKind::kDownloads && !app_policy.provider().restrict_downloads())) {
+        return CallTransact(env, proxy, code, data, reply, flags)
+            ? JNI_TRUE : JNI_FALSE;
+    }
     const bool media_document = request.kind == ProviderKind::kMedia && IsMediaDocumentUri(uri);
     const bool external_document = request.kind == ProviderKind::kExternalStorage;
     const auto media_record = media_document ? MediaDocumentQueryUri(uri) : std::string();
@@ -1538,8 +1543,6 @@ bool InstallProviderHooks(zygisk::Api* zygisk_api, JNIEnv* env, int uid,
     if (method.fnPtr == nullptr) return false;
     api.transact = reinterpret_cast<TransactNative>(method.fnPtr);
     app_policy = policy;
-    app_policy.mutable_provider()->set_restrict_media(true);
-    app_policy.mutable_provider()->set_restrict_downloads(true);
     installed = true;
     __android_log_print(ANDROID_LOG_INFO, kTag,
                         "provider policy installed uid=%d media=%d downloads=%d",
