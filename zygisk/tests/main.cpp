@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "rules.h"
 #include "fuse_policy.h"
+#include "hidden_redirect.h"
 #include "provider_policy.h"
 #include "posix/mount_service.h"
 #include "posix/mount_ops.h"
@@ -534,6 +535,70 @@ int main() {
         EXPECT_FALSE(yg::IsDocumentListingUri("content://com.android.providers.downloads.documents/my_downloads"));
         EXPECT_FALSE(yg::IsDocumentListingUri("content://downloads/my_downloads"));
         EXPECT_TRUE(yg::ProviderDirectorySelection(policy, yg::ProviderKind::kDownloads).find("Download/Allowed/") != std::string::npos);
+    }
+    {
+        pkg::IsolationPolicy policy;
+        policy.set_package_name("com.example.app");
+        policy.set_user_id(0);
+        policy.add_whitelist_dirs("Pictures");
+        policy.add_whitelist_dirs("Download");
+
+        // Disabled by default.
+        EXPECT_FALSE(yg::EvaluateHiddenDirRedirect(
+            policy, "/storage/emulated/0", "/storage/emulated/0/Pictures/.cache",
+            yg::HiddenPathOp::kMkdir).should_redirect);
+
+        policy.set_redirect_hidden_dirs(true);
+
+        // Creating a hidden subdirectory inside a whitelisted public dir redirects.
+        auto d = yg::EvaluateHiddenDirRedirect(
+            policy, "/storage/emulated/0", "/storage/emulated/0/Pictures/.cache",
+            yg::HiddenPathOp::kMkdir);
+        EXPECT_TRUE(d.should_redirect);
+        EXPECT_FALSE(d.only_if_redirected_exists);
+        EXPECT_EQ_STR(d.target_path, "/storage/emulated/0/.yg-hidden/Pictures/.cache");
+
+        // Accessing files inside a hidden subdirectory always redirects.
+        d = yg::EvaluateHiddenDirRedirect(
+            policy, "/storage/emulated/0", "/storage/emulated/0/Download/.tmp/a.bin",
+            yg::HiddenPathOp::kGeneral);
+        EXPECT_TRUE(d.should_redirect);
+        EXPECT_FALSE(d.only_if_redirected_exists);
+        EXPECT_EQ_STR(d.target_path, "/storage/emulated/0/.yg-hidden/Download/.tmp/a.bin");
+
+        // General op on trailing dot segment marks only_if_redirected_exists so
+        // ordinary hidden files are not hijacked while redirected dirs still resolve.
+        d = yg::EvaluateHiddenDirRedirect(
+            policy, "/storage/emulated/0", "/storage/emulated/0/Pictures/.cache",
+            yg::HiddenPathOp::kGeneral);
+        EXPECT_TRUE(d.should_redirect);
+        EXPECT_TRUE(d.only_if_redirected_exists);
+        EXPECT_EQ_STR(d.target_path, "/storage/emulated/0/.yg-hidden/Pictures/.cache");
+
+        // Exempt entries, non-hidden paths, non-whitelisted dirs, top-level dirs,
+        // app-private dirs, and already-redirected paths must not redirect.
+        EXPECT_FALSE(yg::EvaluateHiddenDirRedirect(
+            policy, "/storage/emulated/0", "/storage/emulated/0/Pictures/.nomedia",
+            yg::HiddenPathOp::kMkdir).should_redirect);
+        EXPECT_FALSE(yg::EvaluateHiddenDirRedirect(
+            policy, "/storage/emulated/0", "/storage/emulated/0/Pictures/.RENAME_TMP/a.jpg",
+            yg::HiddenPathOp::kGeneral).should_redirect);
+        EXPECT_FALSE(yg::EvaluateHiddenDirRedirect(
+            policy, "/storage/emulated/0", "/storage/emulated/0/Pictures/Album/a.jpg",
+            yg::HiddenPathOp::kGeneral).should_redirect);
+        EXPECT_FALSE(yg::EvaluateHiddenDirRedirect(
+            policy, "/storage/emulated/0", "/storage/emulated/0/DCIM/.cache",
+            yg::HiddenPathOp::kMkdir).should_redirect);
+        EXPECT_FALSE(yg::EvaluateHiddenDirRedirect(
+            policy, "/storage/emulated/0", "/storage/emulated/0/.SLOGAN",
+            yg::HiddenPathOp::kMkdir).should_redirect);
+        EXPECT_FALSE(yg::EvaluateHiddenDirRedirect(
+            policy, "/storage/emulated/0", "/storage/emulated/0/.yg-hidden/Pictures/.cache",
+            yg::HiddenPathOp::kMkdir).should_redirect);
+        EXPECT_FALSE(yg::EvaluateHiddenDirRedirect(
+            policy, "/storage/emulated/0",
+            "/storage/emulated/0/Android/data/com.example.app/.cache",
+            yg::HiddenPathOp::kMkdir).should_redirect);
     }
     }
     EXPECT_TRUE(yg::posix::ReadProcessIdentity(getpid(), identity));

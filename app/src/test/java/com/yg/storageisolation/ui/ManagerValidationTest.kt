@@ -299,17 +299,17 @@ class ManagerValidationTest {
         assertTrue(!matchesAppQuery(userUniso, "wechat alipay"))
 
         // Default sourceFilter=0 shows user apps + configured system apps
-        val defaultList = filterAndSortApps(apps, AppFilterOptions(sourceFilter = 0), { rules[it.packageName] }, { false }, emptySet())
+        val defaultList = filterAndSortApps(apps, AppFilterOptions(sourceFilter = 0), { rules[it.packageName] }, { false })
         assertEquals(listOf("com.user.alpha", "com.oplus.gallery", "com.tencent.mm"), defaultList.map { it.packageName })
 
         // sourceFilter=1 shows ONLY system apps
-        val systemOnly = filterAndSortApps(apps, AppFilterOptions(sourceFilter = 1), { rules[it.packageName] }, { false }, emptySet())
+        val systemOnly = filterAndSortApps(apps, AppFilterOptions(sourceFilter = 1), { rules[it.packageName] }, { false })
         assertEquals(listOf("com.oplus.gallery", "com.android.systemui"), systemOnly.map { it.packageName })
 
         // sortMode=1 sorts alphabetically A-Z, and sortDescending reverses it
-        val byName = filterAndSortApps(apps, AppFilterOptions(sourceFilter = 2, sortMode = 1), { rules[it.packageName] }, { false }, emptySet())
+        val byName = filterAndSortApps(apps, AppFilterOptions(sourceFilter = 2, sortMode = 1), { rules[it.packageName] }, { false })
         assertEquals(listOf("Alpha", "Gallery", "SystemUI", "WeChat"), byName.map { it.name })
-        val byNameDesc = filterAndSortApps(apps, AppFilterOptions(sourceFilter = 2, sortMode = 1, sortDescending = true), { rules[it.packageName] }, { false }, emptySet())
+        val byNameDesc = filterAndSortApps(apps, AppFilterOptions(sourceFilter = 2, sortMode = 1, sortDescending = true), { rules[it.packageName] }, { false })
         assertEquals(listOf("WeChat", "SystemUI", "Gallery", "Alpha"), byNameDesc.map { it.name })
     }
 }

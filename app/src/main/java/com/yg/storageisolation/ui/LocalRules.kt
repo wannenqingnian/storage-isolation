@@ -2,7 +2,6 @@ package com.yg.storageisolation.ui
 
 import yg.storage_isolation.v1.FolderTemplate
 import yg.storage_isolation.v1.IsolationPolicy
-import yg.storage_isolation.v1.LocalAppRule
 import yg.storage_isolation.v1.ManagerBackup
 import yg.storage_isolation.v1.StorageLocation
 
@@ -89,26 +88,12 @@ object LocalRules {
     }
 
     fun validate(backup: ManagerBackup) {
-        require(backup.folderTemplatesCount <= 128 && backup.localRulesCount <= 256) { "目录模板最多 128 个，本地应用规则最多 256 个" }
+        require(backup.folderTemplatesCount <= 128) { "目录模板最多 128 个" }
         require(backup.folderTemplatesList.map { it.id }.distinct().size == backup.folderTemplatesCount) { "目录模板 ID 重复" }
         for (template in backup.folderTemplatesList) {
             require(template.id.matches(Regex("[A-Za-z0-9_-]{1,64}")) && template.title.isNotBlank() && template.title.length <= 128) { "模板名称或 ID 无效" }
             require(ManagerValidation.whitelist(template.whitelistDirsList.joinToString("\n")) == template.whitelistDirsList) { "模板目录无效" }
         }
-        require(backup.localRulesList.map { it.packageName }.distinct().size == backup.localRulesCount) { "本地规则中有重复包名" }
         validateNewAppDefaults(backup.newAppDefaults, backup)
-        for (rule in backup.localRulesList) validateRule(rule, backup.folderTemplatesList)
-    }
-
-    fun validateRule(rule: LocalAppRule, templates: List<FolderTemplate>) {
-        require(rule.packageName == rule.policy.packageName && rule.policy.userId == 0) { "本地规则需使用相同包名及可移植的用户 0 策略" }
-        require(rule.title.length <= 128 && rule.note.length <= 4096 && rule.author.length <= 128 && rule.updatedMs >= 0) { "本地规则说明过长或时间无效" }
-        expand(rule.policy, templates)
-        require(rule.templateIdsList == rule.policy.templateIdsList) { "本地规则的模板引用不一致" }
-        require(rule.exportsCount <= 32) { "每个本地规则最多 32 条导出规则" }
-        for (export in rule.exportsList) {
-            require((export.sourceRelative.isEmpty() || ManagerValidation.relative(export.sourceRelative)) && ManagerValidation.relative(export.targetRelative)) { "本地导出规则应使用规范相对路径" }
-            require(export.backendValue in 0..2) { "本地导出方式无效" }
-        }
     }
 }

@@ -49,7 +49,7 @@ internal fun restoreLocalConfiguration(
     val next = current.toBuilder()
     val restoreIsolation = RestoreSection.ISOLATION in sections
     if (restoreIsolation) next.clearFolderTemplates().addAllFolderTemplates(backup.folderTemplatesList)
-        .clearLocalRules().addAllLocalRules(backup.localRulesList)
+        .clearLocalRules()
     if (RestoreSection.EXPORT in sections) next.setExportConfig(backup.exportConfig)
     if (RestoreSection.MONITOR in sections) next.setMonitorConfig(backup.monitorConfig).setMonitorFilter(backup.monitorFilter)
     if (RestoreSection.NOTIFICATIONS in sections) {

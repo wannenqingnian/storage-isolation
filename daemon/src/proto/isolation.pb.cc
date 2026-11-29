@@ -187,6 +187,7 @@ PROTOBUF_CONSTEXPR IsolationPolicy::IsolationPolicy(
   , /*decltype(_impl_.repair_rename_)*/false
   , /*decltype(_impl_.repair_interaction_)*/false
   , /*decltype(_impl_.restore_mounts_)*/false
+  , /*decltype(_impl_.redirect_hidden_dirs_)*/false
   , /*decltype(_impl_._cached_size_)*/{}} {}
 struct IsolationPolicyDefaultTypeInternal {
   PROTOBUF_CONSTEXPR IsolationPolicyDefaultTypeInternal()
@@ -4389,6 +4390,7 @@ IsolationPolicy::IsolationPolicy(const IsolationPolicy& from)
     , decltype(_impl_.repair_rename_){}
     , decltype(_impl_.repair_interaction_){}
     , decltype(_impl_.restore_mounts_){}
+    , decltype(_impl_.redirect_hidden_dirs_){}
     , /*decltype(_impl_._cached_size_)*/{}};
 
   _internal_metadata_.MergeFrom<std::string>(from._internal_metadata_);
@@ -4404,8 +4406,8 @@ IsolationPolicy::IsolationPolicy(const IsolationPolicy& from)
     _this->_impl_.provider_ = new ::yg::storage_isolation::v1::ProviderPolicy(*from._impl_.provider_);
   }
   ::memcpy(&_impl_.user_id_, &from._impl_.user_id_,
-    static_cast<size_t>(reinterpret_cast<char*>(&_impl_.restore_mounts_) -
-    reinterpret_cast<char*>(&_impl_.user_id_)) + sizeof(_impl_.restore_mounts_));
+    static_cast<size_t>(reinterpret_cast<char*>(&_impl_.redirect_hidden_dirs_) -
+    reinterpret_cast<char*>(&_impl_.user_id_)) + sizeof(_impl_.redirect_hidden_dirs_));
   // @@protoc_insertion_point(copy_constructor:yg.storage_isolation.v1.IsolationPolicy)
 }
 
@@ -4428,6 +4430,7 @@ inline void IsolationPolicy::SharedCtor(
     , decltype(_impl_.repair_rename_){false}
     , decltype(_impl_.repair_interaction_){false}
     , decltype(_impl_.restore_mounts_){false}
+    , decltype(_impl_.redirect_hidden_dirs_){false}
     , /*decltype(_impl_._cached_size_)*/{}
   };
   _impl_.package_name_.InitDefault();
@@ -4481,8 +4484,8 @@ void IsolationPolicy::Clear() {
   }
   _impl_.provider_ = nullptr;
   ::memset(&_impl_.user_id_, 0, static_cast<size_t>(
-      reinterpret_cast<char*>(&_impl_.restore_mounts_) -
-      reinterpret_cast<char*>(&_impl_.user_id_)) + sizeof(_impl_.restore_mounts_));
+      reinterpret_cast<char*>(&_impl_.redirect_hidden_dirs_) -
+      reinterpret_cast<char*>(&_impl_.user_id_)) + sizeof(_impl_.redirect_hidden_dirs_));
   _internal_metadata_.Clear<std::string>();
 }
 
@@ -4652,6 +4655,14 @@ const char* IsolationPolicy::_InternalParse(const char* ptr, ::_pbi::ParseContex
         } else
           goto handle_unusual;
         continue;
+      // bool redirect_hidden_dirs = 15;
+      case 15:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<uint8_t>(tag) == 120)) {
+          _impl_.redirect_hidden_dirs_ = ::PROTOBUF_NAMESPACE_ID::internal::ReadVarint64(&ptr);
+          CHK_(ptr);
+        } else
+          goto handle_unusual;
+        continue;
       default:
         goto handle_unusual;
     }  // switch
@@ -4795,6 +4806,12 @@ uint8_t* IsolationPolicy::_InternalSerialize(
     target = stream->WriteString(14, s, target);
   }
 
+  // bool redirect_hidden_dirs = 15;
+  if (this->_internal_redirect_hidden_dirs() != 0) {
+    target = stream->EnsureSpace(target);
+    target = ::_pbi::WireFormatLite::WriteBoolToArray(15, this->_internal_redirect_hidden_dirs(), target);
+  }
+
   if (PROTOBUF_PREDICT_FALSE(_internal_metadata_.have_unknown_fields())) {
     target = stream->WriteRaw(_internal_metadata_.unknown_fields<std::string>(::PROTOBUF_NAMESPACE_ID::internal::GetEmptyString).data(),
         static_cast<int>(_internal_metadata_.unknown_fields<std::string>(::PROTOBUF_NAMESPACE_ID::internal::GetEmptyString).size()), target);
@@ -4905,6 +4922,11 @@ size_t IsolationPolicy::ByteSizeLong() const {
     total_size += 1 + 1;
   }
 
+  // bool redirect_hidden_dirs = 15;
+  if (this->_internal_redirect_hidden_dirs() != 0) {
+    total_size += 1 + 1;
+  }
+
   if (PROTOBUF_PREDICT_FALSE(_internal_metadata_.have_unknown_fields())) {
     total_size += _internal_metadata_.unknown_fields<std::string>(::PROTOBUF_NAMESPACE_ID::internal::GetEmptyString).size();
   }
@@ -4955,6 +4977,9 @@ void IsolationPolicy::MergeFrom(const IsolationPolicy& from) {
   if (from._internal_restore_mounts() != 0) {
     _this->_internal_set_restore_mounts(from._internal_restore_mounts());
   }
+  if (from._internal_redirect_hidden_dirs() != 0) {
+    _this->_internal_set_redirect_hidden_dirs(from._internal_redirect_hidden_dirs());
+  }
   _this->_internal_metadata_.MergeFrom<std::string>(from._internal_metadata_);
 }
 
@@ -4986,8 +5011,8 @@ void IsolationPolicy::InternalSwap(IsolationPolicy* other) {
       &other->_impl_.package_name_, rhs_arena
   );
   ::PROTOBUF_NAMESPACE_ID::internal::memswap<
-      PROTOBUF_FIELD_OFFSET(IsolationPolicy, _impl_.restore_mounts_)
-      + sizeof(IsolationPolicy::_impl_.restore_mounts_)
+      PROTOBUF_FIELD_OFFSET(IsolationPolicy, _impl_.redirect_hidden_dirs_)
+      + sizeof(IsolationPolicy::_impl_.redirect_hidden_dirs_)
       - PROTOBUF_FIELD_OFFSET(IsolationPolicy, _impl_.provider_)>(
           reinterpret_cast<char*>(&_impl_.provider_),
           reinterpret_cast<char*>(&other->_impl_.provider_));

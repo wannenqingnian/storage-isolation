@@ -6,7 +6,7 @@ if(NOT EXISTS "${SISOLATION_DOBBY_ROOT}/CMakeLists.txt")
     message(FATAL_ERROR "Dobby is required to build the Zygisk module: ${SISOLATION_DOBBY_ROOT}")
 endif()
 add_subdirectory("${SISOLATION_DOBBY_ROOT}" "${CMAKE_BINARY_DIR}/dobby-build" EXCLUDE_FROM_ALL)
-add_library(yg_zygisk SHARED src/module.cpp src/monitor_hooks.cpp
+add_library(yg_zygisk SHARED src/module.cpp src/monitor_hooks.cpp src/hidden_redirect.cpp
     src/provider_hooks.cpp src/provider_policy.cpp src/fuse_policy.cpp src/fuse_hooks.cpp
     ../daemon/src/posix/mount_service.cpp
     ../daemon/src/posix/mount_ops.cpp
@@ -27,7 +27,7 @@ if(SISOLATION_BUILD_TESTS)
     target_compile_options(fuse_runtime_test PRIVATE -Wall -Wextra -Werror -femulated-tls)
     add_test(NAME fuse_runtime COMMAND fuse_runtime_test $<TARGET_FILE:fuse_loader_fixture> $<TARGET_FILE:fuse_loader_fixture>)
     add_executable(zygisk_tests tests/main.cpp tests/fuse_policy_test.cpp
-        src/provider_policy.cpp src/fuse_policy.cpp
+        src/provider_policy.cpp src/fuse_policy.cpp src/hidden_redirect.cpp
         ../daemon/src/posix/mount_service.cpp ../daemon/src/posix/mount_ops.cpp ../daemon/src/posix/paths.cpp)
     target_include_directories(zygisk_tests PRIVATE src ../daemon/tests)
     target_link_libraries(zygisk_tests PRIVATE yg_isolation_core log)

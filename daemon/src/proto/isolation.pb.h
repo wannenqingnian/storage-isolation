@@ -2247,6 +2247,7 @@ class IsolationPolicy final :
     kRepairRenameFieldNumber = 7,
     kRepairInteractionFieldNumber = 8,
     kRestoreMountsFieldNumber = 9,
+    kRedirectHiddenDirsFieldNumber = 15,
   };
   // repeated string whitelist_dirs = 3;
   int whitelist_dirs_size() const;
@@ -2481,6 +2482,15 @@ class IsolationPolicy final :
   void _internal_set_restore_mounts(bool value);
   public:
 
+  // bool redirect_hidden_dirs = 15;
+  void clear_redirect_hidden_dirs();
+  bool redirect_hidden_dirs() const;
+  void set_redirect_hidden_dirs(bool value);
+  private:
+  bool _internal_redirect_hidden_dirs() const;
+  void _internal_set_redirect_hidden_dirs(bool value);
+  public:
+
   // @@protoc_insertion_point(class_scope:yg.storage_isolation.v1.IsolationPolicy)
  private:
   class _Internal;
@@ -2503,6 +2513,7 @@ class IsolationPolicy final :
     bool repair_rename_;
     bool repair_interaction_;
     bool restore_mounts_;
+    bool redirect_hidden_dirs_;
     mutable ::PROTOBUF_NAMESPACE_ID::internal::CachedSize _cached_size_;
   };
   union { Impl_ _impl_; };
@@ -11901,6 +11912,26 @@ inline ::PROTOBUF_NAMESPACE_ID::RepeatedPtrField<std::string>*
 IsolationPolicy::mutable_readonly_dirs() {
   // @@protoc_insertion_point(field_mutable_list:yg.storage_isolation.v1.IsolationPolicy.readonly_dirs)
   return &_impl_.readonly_dirs_;
+}
+
+// bool redirect_hidden_dirs = 15;
+inline void IsolationPolicy::clear_redirect_hidden_dirs() {
+  _impl_.redirect_hidden_dirs_ = false;
+}
+inline bool IsolationPolicy::_internal_redirect_hidden_dirs() const {
+  return _impl_.redirect_hidden_dirs_;
+}
+inline bool IsolationPolicy::redirect_hidden_dirs() const {
+  // @@protoc_insertion_point(field_get:yg.storage_isolation.v1.IsolationPolicy.redirect_hidden_dirs)
+  return _internal_redirect_hidden_dirs();
+}
+inline void IsolationPolicy::_internal_set_redirect_hidden_dirs(bool value) {
+  
+  _impl_.redirect_hidden_dirs_ = value;
+}
+inline void IsolationPolicy::set_redirect_hidden_dirs(bool value) {
+  _internal_set_redirect_hidden_dirs(value);
+  // @@protoc_insertion_point(field_set:yg.storage_isolation.v1.IsolationPolicy.redirect_hidden_dirs)
 }
 
 // -------------------------------------------------------------------

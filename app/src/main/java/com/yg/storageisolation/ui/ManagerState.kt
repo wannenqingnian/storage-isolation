@@ -1046,7 +1046,6 @@ class ManagerState(val context: Context, val client: DaemonClient, private val s
             append("monitor.running=").append(monitor.metrics.running).appendLine()
             append("monitor.backend=").append(monitor.metrics.backend).appendLine()
             append("monitor.lastError=").append(monitor.metrics.lastError).appendLine()
-            append("localRules=").append(local.localRulesCount).appendLine()
             append("folderTemplates=").append(local.folderTemplatesCount).appendLine()
             append("exportRules=").append(local.exportConfig.rulesCount).appendLine()
             append("monitorRoots=").append(local.monitorConfig.rootsCount).appendLine()

@@ -4,8 +4,6 @@ import org.junit.Assert.*
 import org.junit.Test
 import yg.storage_isolation.v1.FolderTemplate
 import yg.storage_isolation.v1.IsolationPolicy
-import yg.storage_isolation.v1.LocalAppRule
-import yg.storage_isolation.v1.LocalExportRule
 import yg.storage_isolation.v1.ManagerBackup
 import yg.storage_isolation.v1.SharedFolder
 import yg.storage_isolation.v1.StorageLocation
@@ -43,21 +41,13 @@ class LocalRulesTest {
         assertTrue(runCatching { ManagerValidation.policy(base().toBuilder().addWhitelistDirs("Shared").addSharedFolders(share).build()) }.isFailure)
     }
     @Test fun `catalog is portable and survives protobuf backup`() {
-        val policy = base().toBuilder().addDirectWhitelistDirs("Download").addTemplateIds("photos").build()
-        val entry = LocalAppRule.newBuilder().setPackageName("com.example.app").setPolicy(policy).addTemplateIds("photos")
-            .setTrusted(true).setNote("本地审阅").addExports(LocalExportRule.newBuilder().setTargetRelative("Pictures/MyApp")).build()
-        val backup = ManagerBackup.newBuilder().setFormatVersion(1).addFolderTemplates(photos).addLocalRules(entry).build()
+        val backup = ManagerBackup.newBuilder().setFormatVersion(1).addFolderTemplates(photos).build()
         ManagerValidation.backup(backup)
         assertEquals(backup, ManagerBackup.parseFrom(backup.toByteArray()))
-        val wrongUser = entry.toBuilder().setPolicy(policy.toBuilder().setUserId(10)).build()
-        assertTrue(runCatching { LocalRules.validateRule(wrongUser, listOf(photos)) }.isFailure)
     }
-    @Test fun `duplicate catalog keys and nonrelative export targets are rejected`() {
+    @Test fun `duplicate template keys are rejected`() {
         val backup = ManagerBackup.newBuilder().setFormatVersion(1).addFolderTemplates(photos).addFolderTemplates(photos).build()
         assertTrue(runCatching { ManagerValidation.backup(backup) }.isFailure)
-        val entry = LocalAppRule.newBuilder().setPackageName("com.example.app").setPolicy(base())
-            .addExports(LocalExportRule.newBuilder().setTargetRelative("/storage/emulated/0/Pictures")).build()
-        assertTrue(runCatching { LocalRules.validateRule(entry, emptyList()) }.isFailure)
     }
     @Test fun `storage roots are derived from package and user rather than arbitrary paths`() {
         val policy = base().toBuilder().setUserId(10).setStorageLocation(StorageLocation.STORAGE_LOCATION_APP_CACHE).build()

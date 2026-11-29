@@ -184,7 +184,7 @@ fun ManagerScreens(state: ManagerState) {
         "files" -> if (shared) "公共文件" else "隔离文件"
         "space" -> "空间管理"
         "export" -> "文件导出"
-        "library" -> "规则与目录模板"
+        "library" -> "目录模板"
         else -> tabs.firstOrNull { it.first == page }?.second ?: "存储空间隔离"
     }
     val glass = LocalGlassStyle.current
@@ -424,7 +424,7 @@ fun ManagerScreens(state: ManagerState) {
         var sections by remember(importing) { mutableStateOf(emptySet<RestoreSection>()) }
         val needsStop = state.restoreNeedsStop(sections)
         val choices = listOf(
-            RestoreSection.ISOLATION to "隔离与本地规则 · ${importing.rulesCount} 个应用 · ${importing.localRulesCount} 条本地规则 · ${importing.folderTemplatesCount} 个模板",
+            RestoreSection.ISOLATION to "隔离规则与模板 · ${importing.rulesCount} 个应用 · ${importing.folderTemplatesCount} 个模板",
             RestoreSection.EXPORT to "文件导出 · ${importing.exportConfig.rulesCount} 条规则",
             RestoreSection.MONITOR to "文件监视 · ${importing.monitorConfig.rootsCount} 个目录及筛选条件",
         ) + if (importing.hasSettings()) listOf(
@@ -706,7 +706,7 @@ private fun Overview(
                     ToolGridCard("space", "空间管理", "统计各应用占用", MaterialTheme.colorScheme.tertiary, MaterialTheme.colorScheme.tertiaryContainer, Modifier.weight(1f), space)
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    ToolGridCard("template", "规则与模板", "目录模板与规则库", MaterialTheme.colorScheme.primary, palette.infoContainer, Modifier.weight(1f), library)
+                    ToolGridCard("template", "目录模板", "管理常用目录组合", MaterialTheme.colorScheme.primary, palette.infoContainer, Modifier.weight(1f), library)
                     ToolGridCard("export", "导出规则", "管理自动导出映射", MaterialTheme.colorScheme.secondary, MaterialTheme.colorScheme.secondaryContainer, Modifier.weight(1f), exports)
                 }
             }
@@ -746,7 +746,6 @@ internal data class AppFilterOptions(
     val isolationFilter: Int = 0, // 0=all, 1=enabled, 2=unisolated
     val runningOnly: Boolean = false,
     val storageOnly: Boolean = false,
-    val reviewedOnly: Boolean = false,
     val sortMode: Int = 0, // 0=isolated first, 1=name A-Z, 2=running first
     val sortDescending: Boolean = false,
 )
@@ -766,7 +765,6 @@ internal fun filterAndSortApps(
     options: AppFilterOptions,
     ruleProvider: (ManagedApp) -> ManagerRule?,
     isRunning: (ManagedApp) -> Boolean,
-    reviewedPackages: Set<String>,
 ): List<ManagedApp> {
     val filtered = apps.filter { app ->
         val rule = ruleProvider(app)
@@ -785,7 +783,6 @@ internal fun filterAndSortApps(
             matchesIsolation &&
             (!options.runningOnly || isRunning(app)) &&
             (!options.storageOnly || app.requestsStorage) &&
-            (!options.reviewedOnly || app.packageName in reviewedPackages) &&
             matchesAppQuery(app, options.query)
     }
     val sorted = when (options.sortMode) {
@@ -824,16 +821,14 @@ private fun Applications(
     var isolationFilter by rememberSaveable { mutableStateOf(0) } // 0=all, 1=enabled, 2=unisolated
     var runningOnly by rememberSaveable { mutableStateOf(false) }
     var storageOnly by rememberSaveable { mutableStateOf(false) }
-    var reviewedOnly by rememberSaveable { mutableStateOf(false) }
     var sortMode by rememberSaveable { mutableStateOf(0) } // 0=isolated first, 1=name, 2=running first
     var sortDescending by rememberSaveable { mutableStateOf(false) }
     var batchMode by rememberSaveable { mutableStateOf(false) }
     var selectedPackages by rememberSaveable { mutableStateOf(emptyList<String>()) }
     var batchTemplateDialog by remember { mutableStateOf(false) }
     var pendingLinkedIsolation by remember { mutableStateOf<PendingRelatedIsolation?>(null) }
-    val reviewed = remember(state.local) { state.local.localRulesList.filter { it.trusted }.map { it.packageName }.toSet() }
-    val options = remember(query, sourceFilter, isolationFilter, runningOnly, storageOnly, reviewedOnly, sortMode, sortDescending) {
-        AppFilterOptions(query, sourceFilter, isolationFilter, runningOnly, storageOnly, reviewedOnly, sortMode, sortDescending)
+    val options = remember(query, sourceFilter, isolationFilter, runningOnly, storageOnly, sortMode, sortDescending) {
+        AppFilterOptions(query, sourceFilter, isolationFilter, runningOnly, storageOnly, sortMode, sortDescending)
     }
     val scopeApps = remember(state.displayedApps, state.rules, sourceFilter) {
         state.displayedApps.filter { app ->
@@ -851,18 +846,16 @@ private fun Applications(
     val runningCount = remember(scopeApps, state.rules) {
         scopeApps.count { state.processes(it).isNotEmpty() }
     }
-    val filtered = remember(state.displayedApps, state.rules, reviewed, options) {
+    val filtered = remember(state.displayedApps, state.rules, options) {
         filterAndSortApps(
             apps = state.displayedApps,
             options = options,
             ruleProvider = { state.ruleFor(it) },
             isRunning = { state.processes(it).isNotEmpty() },
-            reviewedPackages = reviewed,
         )
     }
     val moreFilterCount = (if (runningOnly) 1 else 0) +
         (if (storageOnly) 1 else 0) +
-        (if (reviewedOnly) 1 else 0) +
         (if (state.appListUserId != state.userId) 1 else 0)
     val hasActiveFilter = query.isNotBlank() || sourceFilter != 0 || isolationFilter != 0 || sortMode != 0 || sortDescending || moreFilterCount > 0
     val selectedSet = selectedPackages.toSet()
@@ -871,7 +864,7 @@ private fun Applications(
     val listState = rememberLazyListState()
     val coroutineScope = rememberCoroutineScope()
     val showScrollTop by remember { derivedStateOf { listState.firstVisibleItemIndex > 3 } }
-    val filterKey = "$sourceFilter|$isolationFilter|$runningOnly|$storageOnly|$reviewedOnly|$sortMode|$sortDescending|${query.trim()}"
+    val filterKey = "$sourceFilter|$isolationFilter|$runningOnly|$storageOnly|$sortMode|$sortDescending|${query.trim()}"
     var lastFilterKey by rememberSaveable { mutableStateOf(filterKey) }
     LaunchedEffect(filterKey) {
         if (lastFilterKey != filterKey) {
@@ -1043,10 +1036,6 @@ private fun Applications(
                                 text = { AppText("申请存储权限" + if (storageOnly) " ✓" else "") },
                                 onClick = { storageOnly = !storageOnly; moreMenu = false },
                             )
-                            DropdownMenuItem(
-                                text = { AppText("本地已审阅" + if (reviewedOnly) " ✓" else "") },
-                                onClick = { reviewedOnly = !reviewedOnly; moreMenu = false },
-                            )
                             if (state.appListUsers.size > 1 || state.appListUserId != state.userId) {
                                 HorizontalDivider()
                                 state.appListUsers.forEach { id ->
@@ -1094,7 +1083,6 @@ private fun Applications(
                             isolationFilter = 0
                             runningOnly = false
                             storageOnly = false
-                            reviewedOnly = false
                             sortMode = 0
                             sortDescending = false
                             if (state.appListUserId != state.userId) state.chooseAppUser(state.userId)
@@ -1399,7 +1387,6 @@ private fun AppDetails(state: ManagerState, app: ManagedApp, files: () -> Unit) 
         )
     }
     var fullEditor by remember { mutableStateOf(false) }
-    var localEditor by remember { mutableStateOf<yg.storage_isolation.v1.LocalAppRule?>(null) }
     var pickingDirectory by remember { mutableStateOf(false) }
     var choosingTemplates by remember { mutableStateOf(false) }
     var sharing by remember { mutableStateOf(false) }
@@ -1416,7 +1403,6 @@ private fun AppDetails(state: ManagerState, app: ManagedApp, files: () -> Unit) 
     val locationLabel = storageLocations.firstOrNull { it.first == current.storageLocation }?.second ?: "模块管理目录"
 
     if (fullEditor) AppPolicyEditor(state, app) { fullEditor = false }
-    localEditor?.let { LocalRuleEditor(state, it) { localEditor = null } }
 
     Page {
         val directDirs = if (current.templateIdsCount > 0) current.directWhitelistDirsList else current.whitelistDirsList
@@ -1678,16 +1664,6 @@ private fun AppDetails(state: ManagerState, app: ManagedApp, files: () -> Unit) 
                     title = "高级规则与存储位置",
                     subtitle = "路径映射、只读目录、保存目录与兼容选项",
                 ) { fullEditor = true }
-                HorizontalDivider(color = LocalStatusPalette.current.cardBorder)
-                SettingsNavRow(
-                    icon = "document",
-                    title = "保存为本地规则",
-                    subtitle = "供规则库复用或跨设备备份",
-                ) {
-                    runCatching { state.currentLocalRule(app) }
-                        .onSuccess { localEditor = it }
-                        .onFailure { state.notice = it.message ?: "无法读取当前规则" }
-                }
             }
         }
 
@@ -2632,7 +2608,7 @@ private fun SettingsScreen(
 
         item {
             SectionCard {
-                Heading("配置备份与恢复", "包含隔离规则、导出监视配置、本地规则与目录模板")
+                Heading("配置备份与恢复", "包含隔离规则、导出监视配置与目录模板")
                 Button(onClick = backup, enabled = state.connected && !state.busy, modifier = Modifier.fillMaxWidth()) { AppText("导出配置备份") }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     OutlinedButton(onClick = userBackup, enabled = state.connected && !state.busy, modifier = Modifier.weight(1f)) { AppText("多用户备份") }

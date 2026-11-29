@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "monitor_hooks.h"
+#include "hidden_redirect.h"
 #include "core/app_operation.h"
 #include "core/monitor.h"
 #include "core/policy.h"
@@ -23,6 +24,7 @@ int app_uid = 0;
 uint64_t process_start = 0;
 bool app_isolated = false;
 bool has_published_dirs = false;
+bool redirect_hidden_dirs = false;
 char cached_public_root[32]{};
 size_t cached_public_root_len = 0;
 std::string cached_isolation_dir;
@@ -40,10 +42,15 @@ using LinuxOpenFn = jobject (*)(JNIEnv*, jobject, jstring, jint, jint);
 using LinuxMkdirFn = void (*)(JNIEnv*, jobject, jstring, jint);
 using LinuxRemoveFn = void (*)(JNIEnv*, jobject, jstring);
 using LinuxRenameFn = void (*)(JNIEnv*, jobject, jstring, jstring);
+using LinuxAccessFn = jboolean (*)(JNIEnv*, jobject, jstring, jint);
+using LinuxStatFn = jobject (*)(JNIEnv*, jobject, jstring);
 LinuxOpenFn orig_linux_open = nullptr;
 LinuxMkdirFn orig_linux_mkdir = nullptr;
 LinuxRemoveFn orig_linux_remove = nullptr;
 LinuxRenameFn orig_linux_rename = nullptr;
+LinuxAccessFn orig_linux_access = nullptr;
+LinuxStatFn orig_linux_stat = nullptr;
+LinuxStatFn orig_linux_lstat = nullptr;
 
 bool StartsWithDir(const char* value, size_t value_len, const char* prefix, size_t prefix_len) {
     return value_len >= prefix_len &&
@@ -327,9 +334,98 @@ void EmitJniPath(JNIEnv* env, const char* operation, jstring jpath, bool succeed
     env->ReleaseStringUTFChars(jpath, path);
 }
 
+void EnsureParentDirs(const std::string& full_path) {
+    if (full_path.size() <= cached_public_root_len + 1) return;
+    size_t pos = cached_public_root_len + 1;
+    while ((pos = full_path.find('/', pos)) != std::string::npos) {
+        const std::string prefix = full_path.substr(0, pos);
+        mkdir(prefix.c_str(), 0770);
+        ++pos;
+    }
+}
+
+bool ResolveHiddenRedirectJString(JNIEnv* env, jstring jpath, HiddenPathOp op,
+                                  bool is_open_create, std::string* redirected_out) {
+    if (!redirect_hidden_dirs || jpath == nullptr || redirected_out == nullptr) return false;
+    const char* raw = env->GetStringUTFChars(jpath, nullptr);
+    if (raw == nullptr) return false;
+    char resolved[4096];
+    size_t resolved_len = 0;
+    const bool ok = ResolveStoragePath(AT_FDCWD, raw, resolved, sizeof(resolved), &resolved_len);
+    env->ReleaseStringUTFChars(jpath, raw);
+    if (!ok) return false;
+
+    auto decision = EvaluateHiddenDirRedirect(
+        app_policy,
+        std::string_view(cached_public_root, cached_public_root_len),
+        std::string_view(resolved, resolved_len),
+        op);
+    if (!decision.should_redirect) return false;
+    if (decision.only_if_redirected_exists) {
+        if (is_open_create) return false;
+        struct stat st{};
+        if (lstat(decision.target_path.c_str(), &st) != 0) return false;
+    }
+    *redirected_out = std::move(decision.target_path);
+    return true;
+}
+
+bool CopyFileAndUnlink(const std::string& src, const std::string& dst) {
+    struct stat st{};
+    if (lstat(src.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) return false;
+    const int in_fd = open(src.c_str(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+    if (in_fd < 0) return false;
+    EnsureParentDirs(dst);
+    const int out_fd = open(dst.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0660);
+    if (out_fd < 0) {
+        close(in_fd);
+        return false;
+    }
+    char buffer[16384];
+    bool ok = true;
+    while (true) {
+        const ssize_t n = read(in_fd, buffer, sizeof(buffer));
+        if (n == 0) break;
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            ok = false;
+            break;
+        }
+        ssize_t written = 0;
+        while (written < n) {
+            const ssize_t w = write(out_fd, buffer + written, static_cast<size_t>(n - written));
+            if (w < 0) {
+                if (errno == EINTR) continue;
+                ok = false;
+                break;
+            }
+            written += w;
+        }
+        if (!ok) break;
+    }
+    close(in_fd);
+    if (close(out_fd) != 0) ok = false;
+    if (!ok) {
+        unlink(dst.c_str());
+        return false;
+    }
+    unlink(src.c_str());
+    return true;
+}
+
 jobject HookLinuxOpen(JNIEnv* env, jobject thiz, jstring path, jint flags, jint mode) {
     Call call;
-    jobject result = orig_linux_open(env, thiz, path, flags, mode);
+    std::string redirected;
+    jstring effective_path = path;
+    jstring owned_path = nullptr;
+    if (ResolveHiddenRedirectJString(env, path, HiddenPathOp::kGeneral, (flags & O_CREAT) != 0,
+                                     &redirected)) {
+        if ((flags & O_CREAT) != 0) EnsureParentDirs(redirected);
+        owned_path = env->NewStringUTF(redirected.c_str());
+        if (owned_path != nullptr) effective_path = owned_path;
+        if (env->ExceptionCheck()) env->ExceptionClear();
+    }
+    jobject result = orig_linux_open(env, thiz, effective_path, flags, mode);
     jthrowable exc = env->ExceptionOccurred();
     int err = 0;
     bool succeeded = (exc == nullptr && result != nullptr);
@@ -339,15 +435,16 @@ jobject HookLinuxOpen(JNIEnv* env, jobject thiz, jstring path, jint flags, jint 
     } else if (!succeeded) {
         err = EACCES;
     }
-    if (succeeded && (flags & O_CREAT) && has_published_dirs && path != nullptr) {
-        const char* raw = env->GetStringUTFChars(path, nullptr);
+    if (succeeded && (flags & O_CREAT) && has_published_dirs && effective_path != nullptr) {
+        const char* raw = env->GetStringUTFChars(effective_path, nullptr);
         if (raw != nullptr) {
             PublishPath(raw, false);
-            env->ReleaseStringUTFChars(path, raw);
+            env->ReleaseStringUTFChars(effective_path, raw);
         }
     }
     call.Finish();
-    EmitJniPath(env, (flags & O_CREAT) ? "open(create)" : "open", path, succeeded, err, false);
+    EmitJniPath(env, (flags & O_CREAT) ? "open(create)" : "open", effective_path, succeeded, err, false);
+    if (owned_path != nullptr) env->DeleteLocalRef(owned_path);
     if (exc != nullptr) {
         env->Throw(exc);
         env->DeleteLocalRef(exc);
@@ -357,7 +454,16 @@ jobject HookLinuxOpen(JNIEnv* env, jobject thiz, jstring path, jint flags, jint 
 
 void HookLinuxMkdir(JNIEnv* env, jobject thiz, jstring path, jint mode) {
     Call call;
-    orig_linux_mkdir(env, thiz, path, mode);
+    std::string redirected;
+    jstring effective_path = path;
+    jstring owned_path = nullptr;
+    if (ResolveHiddenRedirectJString(env, path, HiddenPathOp::kMkdir, false, &redirected)) {
+        EnsureParentDirs(redirected);
+        owned_path = env->NewStringUTF(redirected.c_str());
+        if (owned_path != nullptr) effective_path = owned_path;
+        if (env->ExceptionCheck()) env->ExceptionClear();
+    }
+    orig_linux_mkdir(env, thiz, effective_path, mode);
     jthrowable exc = env->ExceptionOccurred();
     int err = 0;
     const bool succeeded = (exc == nullptr);
@@ -365,15 +471,16 @@ void HookLinuxMkdir(JNIEnv* env, jobject thiz, jstring path, jint mode) {
         env->ExceptionClear();
         err = ExtractExceptionErrno(env, exc);
     }
-    if (succeeded && has_published_dirs && path != nullptr) {
-        const char* raw = env->GetStringUTFChars(path, nullptr);
+    if (succeeded && has_published_dirs && effective_path != nullptr) {
+        const char* raw = env->GetStringUTFChars(effective_path, nullptr);
         if (raw != nullptr) {
             PublishPath(raw, true);
-            env->ReleaseStringUTFChars(path, raw);
+            env->ReleaseStringUTFChars(effective_path, raw);
         }
     }
     call.Finish();
-    EmitJniPath(env, "mkdir", path, succeeded, err, true);
+    EmitJniPath(env, "mkdir", effective_path, succeeded, err, true);
+    if (owned_path != nullptr) env->DeleteLocalRef(owned_path);
     if (exc != nullptr) {
         env->Throw(exc);
         env->DeleteLocalRef(exc);
@@ -382,7 +489,15 @@ void HookLinuxMkdir(JNIEnv* env, jobject thiz, jstring path, jint mode) {
 
 void HookLinuxRemove(JNIEnv* env, jobject thiz, jstring path) {
     Call call;
-    orig_linux_remove(env, thiz, path);
+    std::string redirected;
+    jstring effective_path = path;
+    jstring owned_path = nullptr;
+    if (ResolveHiddenRedirectJString(env, path, HiddenPathOp::kGeneral, false, &redirected)) {
+        owned_path = env->NewStringUTF(redirected.c_str());
+        if (owned_path != nullptr) effective_path = owned_path;
+        if (env->ExceptionCheck()) env->ExceptionClear();
+    }
+    orig_linux_remove(env, thiz, effective_path);
     jthrowable exc = env->ExceptionOccurred();
     int err = 0;
     const bool succeeded = (exc == nullptr);
@@ -391,7 +506,8 @@ void HookLinuxRemove(JNIEnv* env, jobject thiz, jstring path) {
         err = ExtractExceptionErrno(env, exc);
     }
     call.Finish();
-    EmitJniPath(env, "unlink", path, succeeded, err, false);
+    EmitJniPath(env, "unlink", effective_path, succeeded, err, false);
+    if (owned_path != nullptr) env->DeleteLocalRef(owned_path);
     if (exc != nullptr) {
         env->Throw(exc);
         env->DeleteLocalRef(exc);
@@ -400,20 +516,112 @@ void HookLinuxRemove(JNIEnv* env, jobject thiz, jstring path) {
 
 void HookLinuxRename(JNIEnv* env, jobject thiz, jstring old_path, jstring new_path) {
     Call call;
-    orig_linux_rename(env, thiz, old_path, new_path);
+    std::string old_redirected;
+    std::string new_redirected;
+    const bool old_changed = ResolveHiddenRedirectJString(
+        env, old_path, HiddenPathOp::kGeneral, false, &old_redirected);
+    const bool new_changed = ResolveHiddenRedirectJString(
+        env, new_path, HiddenPathOp::kGeneral, false, &new_redirected);
+    jstring effective_old = old_path;
+    jstring effective_new = new_path;
+    jstring owned_old = nullptr;
+    jstring owned_new = nullptr;
+    if (old_changed) {
+        owned_old = env->NewStringUTF(old_redirected.c_str());
+        if (owned_old != nullptr) effective_old = owned_old;
+        if (env->ExceptionCheck()) env->ExceptionClear();
+    }
+    if (new_changed) {
+        EnsureParentDirs(new_redirected);
+        owned_new = env->NewStringUTF(new_redirected.c_str());
+        if (owned_new != nullptr) effective_new = owned_new;
+        if (env->ExceptionCheck()) env->ExceptionClear();
+    }
+    orig_linux_rename(env, thiz, effective_old, effective_new);
     jthrowable exc = env->ExceptionOccurred();
     int err = 0;
-    const bool succeeded = (exc == nullptr);
+    bool succeeded = (exc == nullptr);
     if (exc != nullptr) {
         env->ExceptionClear();
         err = ExtractExceptionErrno(env, exc);
+        if (err == EXDEV && (old_changed != new_changed)) {
+            std::string src_str = old_redirected;
+            std::string dst_str = new_redirected;
+            if (!old_changed && old_path != nullptr) {
+                const char* raw = env->GetStringUTFChars(old_path, nullptr);
+                if (raw != nullptr) {
+                    src_str = raw;
+                    env->ReleaseStringUTFChars(old_path, raw);
+                }
+            }
+            if (!new_changed && new_path != nullptr) {
+                const char* raw = env->GetStringUTFChars(new_path, nullptr);
+                if (raw != nullptr) {
+                    dst_str = raw;
+                    env->ReleaseStringUTFChars(new_path, raw);
+                }
+            }
+            if (!src_str.empty() && !dst_str.empty() && CopyFileAndUnlink(src_str, dst_str)) {
+                env->DeleteLocalRef(exc);
+                exc = nullptr;
+                err = 0;
+                succeeded = true;
+            }
+        }
     }
     call.Finish();
-    EmitJniPath(env, "rename", old_path, succeeded, err, false, new_path);
+    EmitJniPath(env, "rename", effective_old, succeeded, err, false, effective_new);
+    if (owned_old != nullptr) env->DeleteLocalRef(owned_old);
+    if (owned_new != nullptr) env->DeleteLocalRef(owned_new);
     if (exc != nullptr) {
         env->Throw(exc);
         env->DeleteLocalRef(exc);
     }
+}
+
+jboolean HookLinuxAccess(JNIEnv* env, jobject thiz, jstring path, jint mode) {
+    Call call;
+    std::string redirected;
+    jstring effective_path = path;
+    jstring owned_path = nullptr;
+    if (ResolveHiddenRedirectJString(env, path, HiddenPathOp::kGeneral, false, &redirected)) {
+        owned_path = env->NewStringUTF(redirected.c_str());
+        if (owned_path != nullptr) effective_path = owned_path;
+        if (env->ExceptionCheck()) env->ExceptionClear();
+    }
+    const jboolean result = orig_linux_access(env, thiz, effective_path, mode);
+    if (owned_path != nullptr) env->DeleteLocalRef(owned_path);
+    return result;
+}
+
+jobject HookLinuxStat(JNIEnv* env, jobject thiz, jstring path) {
+    Call call;
+    std::string redirected;
+    jstring effective_path = path;
+    jstring owned_path = nullptr;
+    if (ResolveHiddenRedirectJString(env, path, HiddenPathOp::kGeneral, false, &redirected)) {
+        owned_path = env->NewStringUTF(redirected.c_str());
+        if (owned_path != nullptr) effective_path = owned_path;
+        if (env->ExceptionCheck()) env->ExceptionClear();
+    }
+    jobject result = orig_linux_stat(env, thiz, effective_path);
+    if (owned_path != nullptr) env->DeleteLocalRef(owned_path);
+    return result;
+}
+
+jobject HookLinuxLstat(JNIEnv* env, jobject thiz, jstring path) {
+    Call call;
+    std::string redirected;
+    jstring effective_path = path;
+    jstring owned_path = nullptr;
+    if (ResolveHiddenRedirectJString(env, path, HiddenPathOp::kGeneral, false, &redirected)) {
+        owned_path = env->NewStringUTF(redirected.c_str());
+        if (owned_path != nullptr) effective_path = owned_path;
+        if (env->ExceptionCheck()) env->ExceptionClear();
+    }
+    jobject result = orig_linux_lstat(env, thiz, effective_path);
+    if (owned_path != nullptr) env->DeleteLocalRef(owned_path);
+    return result;
 }
 }  // namespace
 
@@ -426,6 +634,7 @@ bool InstallMonitorHooks(zygisk::Api* api, JNIEnv* env, const char* app_data, in
     app_isolated = isolated;
     app_policy = policy;
     has_published_dirs = app_policy.published_dirs_size() > 0;
+    redirect_hidden_dirs = isolated && app_policy.redirect_hidden_dirs();
     const int formatted = snprintf(cached_public_root, sizeof(cached_public_root),
                                    "/storage/emulated/%d", app_uid / 100000);
     cached_public_root_len = formatted > 0 ? static_cast<size_t>(formatted) : 0;
@@ -473,12 +682,33 @@ bool InstallMonitorHooks(zygisk::Api* api, JNIEnv* env, const char* app_data, in
     orig_linux_mkdir = reinterpret_cast<LinuxMkdirFn>(methods[1].fnPtr);
     orig_linux_remove = reinterpret_cast<LinuxRemoveFn>(methods[2].fnPtr);
     orig_linux_rename = reinterpret_cast<LinuxRenameFn>(methods[3].fnPtr);
-    const int hooked = (orig_linux_open != nullptr ? 1 : 0) +
-                       (orig_linux_mkdir != nullptr ? 1 : 0) +
-                       (orig_linux_remove != nullptr ? 1 : 0) +
-                       (orig_linux_rename != nullptr ? 1 : 0);
+    int hooked = (orig_linux_open != nullptr ? 1 : 0) +
+                 (orig_linux_mkdir != nullptr ? 1 : 0) +
+                 (orig_linux_remove != nullptr ? 1 : 0) +
+                 (orig_linux_rename != nullptr ? 1 : 0);
+    int total = 4;
+    if (redirect_hidden_dirs) {
+        JNINativeMethod stat_methods[] = {
+            {const_cast<char*>("access"), const_cast<char*>("(Ljava/lang/String;I)Z"),
+             reinterpret_cast<void*>(HookLinuxAccess)},
+            {const_cast<char*>("stat"), const_cast<char*>("(Ljava/lang/String;)Landroid/system/StructStat;"),
+             reinterpret_cast<void*>(HookLinuxStat)},
+            {const_cast<char*>("lstat"), const_cast<char*>("(Ljava/lang/String;)Landroid/system/StructStat;"),
+             reinterpret_cast<void*>(HookLinuxLstat)},
+        };
+        api->hookJniNativeMethods(env, "libcore/io/Linux", stat_methods, 3);
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        orig_linux_access = reinterpret_cast<LinuxAccessFn>(stat_methods[0].fnPtr);
+        orig_linux_stat = reinterpret_cast<LinuxStatFn>(stat_methods[1].fnPtr);
+        orig_linux_lstat = reinterpret_cast<LinuxStatFn>(stat_methods[2].fnPtr);
+        hooked += (orig_linux_access != nullptr ? 1 : 0) +
+                  (orig_linux_stat != nullptr ? 1 : 0) +
+                  (orig_linux_lstat != nullptr ? 1 : 0);
+        total += 3;
+    }
     __android_log_print(ANDROID_LOG_INFO, "YGMonitor",
-                        "pid=%d mode=jni hooked=%d/4", getpid(), hooked);
+                        "pid=%d mode=jni hooked=%d/%d hidden_redirect=%d",
+                        getpid(), hooked, total, redirect_hidden_dirs ? 1 : 0);
     return hooked > 0;
 }
 

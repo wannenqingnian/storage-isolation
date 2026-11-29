@@ -1134,6 +1134,47 @@ public  final class IsolationPolicy extends
     readonlyDirs_.add(value.toStringUtf8());
   }
 
+  public static final int REDIRECT_HIDDEN_DIRS_FIELD_NUMBER = 15;
+  private boolean redirectHiddenDirs_;
+  /**
+   * <pre>
+   * Transparently redirect hidden (`.`-prefixed) subdirectories created inside
+   * whitelisted public directories into the app's isolated storage root.
+   * </pre>
+   *
+   * <code>bool redirect_hidden_dirs = 15;</code>
+   * @return The redirectHiddenDirs.
+   */
+  @java.lang.Override
+  public boolean getRedirectHiddenDirs() {
+    return redirectHiddenDirs_;
+  }
+  /**
+   * <pre>
+   * Transparently redirect hidden (`.`-prefixed) subdirectories created inside
+   * whitelisted public directories into the app's isolated storage root.
+   * </pre>
+   *
+   * <code>bool redirect_hidden_dirs = 15;</code>
+   * @param value The redirectHiddenDirs to set.
+   */
+  private void setRedirectHiddenDirs(boolean value) {
+    
+    redirectHiddenDirs_ = value;
+  }
+  /**
+   * <pre>
+   * Transparently redirect hidden (`.`-prefixed) subdirectories created inside
+   * whitelisted public directories into the app's isolated storage root.
+   * </pre>
+   *
+   * <code>bool redirect_hidden_dirs = 15;</code>
+   */
+  private void clearRedirectHiddenDirs() {
+    
+    redirectHiddenDirs_ = false;
+  }
+
   public static yg.storage_isolation.v1.IsolationPolicy parseFrom(
       java.nio.ByteBuffer data)
       throws com.google.protobuf.InvalidProtocolBufferException {
@@ -2373,6 +2414,49 @@ public  final class IsolationPolicy extends
       return this;
     }
 
+    /**
+     * <pre>
+     * Transparently redirect hidden (`.`-prefixed) subdirectories created inside
+     * whitelisted public directories into the app's isolated storage root.
+     * </pre>
+     *
+     * <code>bool redirect_hidden_dirs = 15;</code>
+     * @return The redirectHiddenDirs.
+     */
+    @java.lang.Override
+    public boolean getRedirectHiddenDirs() {
+      return instance.getRedirectHiddenDirs();
+    }
+    /**
+     * <pre>
+     * Transparently redirect hidden (`.`-prefixed) subdirectories created inside
+     * whitelisted public directories into the app's isolated storage root.
+     * </pre>
+     *
+     * <code>bool redirect_hidden_dirs = 15;</code>
+     * @param value The redirectHiddenDirs to set.
+     * @return This builder for chaining.
+     */
+    public Builder setRedirectHiddenDirs(boolean value) {
+      copyOnWrite();
+      instance.setRedirectHiddenDirs(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * Transparently redirect hidden (`.`-prefixed) subdirectories created inside
+     * whitelisted public directories into the app's isolated storage root.
+     * </pre>
+     *
+     * <code>bool redirect_hidden_dirs = 15;</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearRedirectHiddenDirs() {
+      copyOnWrite();
+      instance.clearRedirectHiddenDirs();
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:yg.storage_isolation.v1.IsolationPolicy)
   }
   @java.lang.Override
@@ -2405,11 +2489,12 @@ public  final class IsolationPolicy extends
             "pathMappings_",
             yg.storage_isolation.v1.PathMapping.class,
             "readonlyDirs_",
+            "redirectHiddenDirs_",
           };
           java.lang.String info =
-              "\u0000\u000e\u0000\u0000\u0001\u000e\u000e\u0000\u0007\u0000\u0001\u0208\u0002\u0004" +
+              "\u0000\u000f\u0000\u0000\u0001\u000f\u000f\u0000\u0007\u0000\u0001\u0208\u0002\u0004" +
               "\u0003\u021a\u0004\u001b\u0005\f\u0006\t\u0007\u0007\b\u0007\t\u0007\n\u021a\u000b" +
-              "\u021a\f\u021a\r\u001b\u000e\u021a";
+              "\u021a\f\u021a\r\u001b\u000e\u021a\u000f\u0007";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       // fall through

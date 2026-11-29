@@ -39,11 +39,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import java.util.UUID
-import yg.storage_isolation.v1.ExportBackend
 import yg.storage_isolation.v1.FolderTemplate
 import yg.storage_isolation.v1.IsolationPolicy
-import yg.storage_isolation.v1.LocalAppRule
-import yg.storage_isolation.v1.LocalExportRule
 import yg.storage_isolation.v1.ManagerBackup
 import yg.storage_isolation.v1.PathMapping
 import yg.storage_isolation.v1.ProviderPolicy
@@ -62,6 +59,7 @@ internal class PolicyDraft(val initial: IsolationPolicy) {
     var rename by mutableStateOf(initial.repairRename)
     var interaction by mutableStateOf(initial.repairInteraction)
     var restoreMounts by mutableStateOf(initial.restoreMounts)
+    var redirectHiddenDirs by mutableStateOf(initial.redirectHiddenDirs)
     val pathMappings = initial.pathMappingsList.toMutableStateList()
     val readonlyDirs = initial.readonlyDirsList.toMutableStateList()
 
@@ -89,7 +87,8 @@ internal class PolicyDraft(val initial: IsolationPolicy) {
                         .setMediaTargetDir(mediaTarget.trim())
                         .setDownloadTargetDir(downloadTarget.trim()),
                 )
-                .setRepairRename(rename).setRepairInteraction(interaction).setRestoreMounts(restoreMounts).build(),
+                .setRepairRename(rename).setRepairInteraction(interaction).setRestoreMounts(restoreMounts)
+                .setRedirectHiddenDirs(redirectHiddenDirs).build(),
             templates,
         )
     }
@@ -265,6 +264,13 @@ internal fun PolicyFields(state: ManagerState, draft: PolicyDraft, app: ManagedA
         ToggleLine("限制下载管理器访问", draft.restrictDownloads) { draft.restrictDownloads = it }
         AppText(
             "限制该应用通过系统下载提供程序访问未放行的下载目录。",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        HorizontalDivider(color = LocalStatusPalette.current.cardBorder)
+        ToggleLine("重定向放行目录中的隐藏文件夹", draft.redirectHiddenDirs) { draft.redirectHiddenDirs = it }
+        AppText(
+            "将应用在放行的标准/公共目录中新建的 . 开头隐藏文件夹透明重定向到隔离目录的 .yg-hidden，不污染公共目录（需更新配套 Zygisk 模块并重启应用生效）。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -475,14 +481,9 @@ internal fun AppPolicyEditor(state: ManagerState, app: ManagedApp, close: () -> 
 @Composable
 internal fun RuleLibraryScreen(state: ManagerState) {
     var templateEditor by remember { mutableStateOf<FolderTemplate?>(null) }
-    var entryEditor by remember { mutableStateOf<LocalAppRule?>(null) }
     var deletingTemplate by remember { mutableStateOf<FolderTemplate?>(null) }
-    var deletingRule by remember { mutableStateOf<LocalAppRule?>(null) }
-    var applying by remember { mutableStateOf<LocalAppRule?>(null) }
     var importing by remember { mutableStateOf<ManagerBackup?>(null) }
     var replace by remember { mutableStateOf(false) }
-    var query by rememberSaveable { mutableStateOf("") }
-    var templatesOnly by rememberSaveable { mutableStateOf(true) }
     var backupOptions by remember { mutableStateOf(false) }
     val create = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { if (it != null) state.exportLibrary(it) }
     val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -490,26 +491,22 @@ internal fun RuleLibraryScreen(state: ManagerState) {
     }
     Page {
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                FilterChip(templatesOnly, { templatesOnly = true }, label = { AppText("目录模板") })
-                FilterChip(!templatesOnly, { templatesOnly = false }, label = { AppText("本地规则") })
-                Spacer(Modifier.weight(1f))
+            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.weight(1f)) { Heading("目录模板", "${state.local.folderTemplatesCount} 个") }
                 TextButton(onClick = { backupOptions = !backupOptions }) { AppText(if (backupOptions) "收起备份" else "导入/导出") }
             }
         }
         if (backupOptions) item {
             SectionCard {
-                Heading("本地规则库", "规则与目录模板保存在设备，可备份到你选择的文件")
+                Heading("目录模板备份", "目录模板保存在设备，可备份到你选择的文件")
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    OutlinedButton(onClick = { create.launch("存储隔离-本地规则.sisolation") }, modifier = Modifier.weight(1f)) { AppText("导出规则库") }
-                    OutlinedButton(onClick = { open.launch(arrayOf("*/*")) }, modifier = Modifier.weight(1f)) { AppText("导入规则库") }
+                    OutlinedButton(onClick = { create.launch("存储隔离-目录模板.sisolation") }, modifier = Modifier.weight(1f)) { AppText("导出模板") }
+                    OutlinedButton(onClick = { open.launch(arrayOf("*/*")) }, modifier = Modifier.weight(1f)) { AppText("导入模板") }
                 }
-                AppText("本地审阅标记代表你自己的判断；导入的规则需要手动应用到应用。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        if (templatesOnly) item {
+        item {
             Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Column(Modifier.weight(1f)) { Heading("目录模板", "${state.local.folderTemplatesCount} 个") }
                 OutlinedButton(
                     onClick = { state.installStandardTemplates() },
                     enabled = !state.busy,
@@ -518,6 +515,7 @@ internal fun RuleLibraryScreen(state: ManagerState) {
                 ) {
                     AppText("标准模板")
                 }
+                Spacer(Modifier.weight(1f))
                 Button(
                     onClick = { templateEditor = FolderTemplate.newBuilder().setId(UUID.randomUUID().toString()).build() },
                     shape = RoundedCornerShape(999.dp),
@@ -529,10 +527,10 @@ internal fun RuleLibraryScreen(state: ManagerState) {
                 }
             }
         }
-        if (templatesOnly && state.local.folderTemplatesCount == 0) {
+        if (state.local.folderTemplatesCount == 0) {
             item { EmptyState("还没有目录模板", "创建常用目录组合（如相册或下载），可在应用和自动配置中一键套用。", icon = "template") }
         }
-        if (templatesOnly) items(state.local.folderTemplatesList, key = { "template-${it.id}" }) { template ->
+        items(state.local.folderTemplatesList, key = { "template-${it.id}" }) { template ->
             SectionCard {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     IconBadge("template", size = 36.dp, iconSize = 18.dp)
@@ -549,50 +547,8 @@ internal fun RuleLibraryScreen(state: ManagerState) {
                 }
             }
         }
-        if (!templatesOnly) item {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) { Heading("应用规则", "${state.local.localRulesCount} 个") }
-                Button(
-                    onClick = {
-                        entryEditor = LocalAppRule.newBuilder()
-                            .setPolicy(
-                                IsolationPolicy.newBuilder()
-                                    .setStorageLocation(StorageLocation.STORAGE_LOCATION_EXTERNAL_DATA)
-                                    .setProvider(defaultProviderPolicy()),
-                            )
-                            .build()
-                    },
-                    shape = RoundedCornerShape(999.dp),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                ) {
-                    Glyph("add", null, Modifier.size(16.dp), MaterialTheme.colorScheme.onPrimary)
-                    Spacer(Modifier.width(4.dp))
-                    AppText("新建规则")
-                }
-            }
-        }
-        if (!templatesOnly) item {
-            OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { AppText("搜索规则名称、包名或说明") }, leadingIcon = { Glyph("search", null) }, shape = RoundedCornerShape(28.dp))
-        }
-        if (!templatesOnly) items(state.local.localRulesList.filter { it.title.contains(query, true) || it.packageName.contains(query, true) || it.note.contains(query, true) }, key = { "rule-${it.packageName}" }) { entry ->
-            SectionCard {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                    Heading(entry.title.ifEmpty { entry.packageName }, entry.packageName)
-                    if (entry.trusted) StatusPill("本地已审阅", PillTone.SUCCESS)
-                }
-                if (entry.note.isNotEmpty()) AppText(entry.note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                AppText("${entry.policy.templateIdsCount} 个模板 · ${entry.policy.sharedFoldersCount} 个共享目录 · ${entry.exportsCount} 条导出规则", style = MaterialTheme.typography.bodySmall)
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton(onClick = { applying = entry }, enabled = state.connected && state.apps.any { it.packageName == entry.packageName && it.uid % 100000 in 10000..19999 }) { AppText("应用到当前用户") }
-                    TextButton(onClick = { entryEditor = entry }) { AppText("编辑") }
-                    TextButton(onClick = { deletingRule = entry }) { AppText("删除") }
-                }
-            }
-        }
-        if (!templatesOnly && state.local.localRulesCount == 0) item { EmptyState("还没有本地应用规则", "可在应用详情中保存当前配置，也可以在这里提前创建规则。", icon = "rule") }
     }
     templateEditor?.let { value -> TemplateEditor(state, value) { templateEditor = null } }
-    entryEditor?.let { value -> LocalRuleEditor(state, value) { entryEditor = null } }
     deletingTemplate?.let { value ->
         AlertDialog(
             onDismissRequest = { deletingTemplate = null },
@@ -600,40 +556,22 @@ internal fun RuleLibraryScreen(state: ManagerState) {
             text = {
                 AppText(
                     if (state.connected) "会移除关联规则中的模板目录，不删除文件。若这是新应用的最后一个预选模板，自动配置会停用。"
-                    else "会从本地规则库删除此模板。已应用的规则会保留原有目录快照。",
+                    else "会从模板库删除此模板。已应用的规则会保留原有目录快照。",
                 )
             },
             confirmButton = { TextButton(onClick = { state.deleteTemplate(value); deletingTemplate = null }, enabled = !state.busy) { AppText("删除") } },
             dismissButton = { TextButton(onClick = { deletingTemplate = null }) { AppText("取消") } },
         )
     }
-    deletingRule?.let { value ->
-        AlertDialog(
-            onDismissRequest = { deletingRule = null },
-            title = { AppText("删除本地规则？") },
-            text = { AppText("只删除规则库条目，已配置应用和文件保持不变。") },
-            confirmButton = { TextButton(onClick = { state.deleteLocalRule(value); deletingRule = null }) { AppText("删除") } },
-            dismissButton = { TextButton(onClick = { deletingRule = null }) { AppText("取消") } },
-        )
-    }
-    applying?.let { value ->
-        AlertDialog(
-            onDismissRequest = { applying = null },
-            title = { AppText("应用这条本地规则？") },
-            text = { AppText("将替换当前用户的 ${value.packageName} 隔离设置及导出规则，启用自动隔离。不会移动旧文件；请重新启动目标应用。") },
-            confirmButton = { Button(onClick = { state.apps.firstOrNull { it.packageName == value.packageName }?.let { state.applyLocalRule(value, it) }; applying = null }, enabled = !state.busy) { AppText("应用") } },
-            dismissButton = { TextButton(onClick = { applying = null }) { AppText("取消") } },
-        )
-    }
     importing?.let { value ->
         AlertDialog(
             onDismissRequest = { importing = null },
-            title = { AppText("导入本地规则库？") },
+            title = { AppText("导入目录模板？") },
             text = {
                 Column {
-                    AppText("${value.folderTemplatesCount} 个目录模板，${value.localRulesCount} 个应用规则。同包名或模板 ID 的内容会更新。")
-                    ToggleLine("替换整个本地规则库", replace) { replace = it }
-                    AppText("连接服务后，同 ID 的模板会同步。离线移除的模板在已配置应用中保留原有目录快照。应用规则需手动应用。", style = MaterialTheme.typography.bodySmall)
+                    AppText("${value.folderTemplatesCount} 个目录模板。同 ID 的模板会更新。")
+                    ToggleLine("替换现有目录模板", replace) { replace = it }
+                    AppText("连接服务后，同 ID 的模板会同步。离线移除的模板在已配置应用中保留原有目录快照。", style = MaterialTheme.typography.bodySmall)
                 }
             },
             confirmButton = { Button(onClick = { state.importLibrary(value, replace); importing = null }, enabled = !state.busy) { AppText("导入") } },
@@ -677,113 +615,3 @@ internal fun TemplateEditor(state: ManagerState, template: FolderTemplate, close
     }
 }
 
-@Composable
-internal fun LocalRuleEditor(state: ManagerState, entry: LocalAppRule, close: () -> Unit) {
-    var packageName by remember { mutableStateOf(entry.packageName) }
-    var title by remember { mutableStateOf(entry.title) }
-    var note by remember { mutableStateOf(entry.note) }
-    var author by remember { mutableStateOf(entry.author) }
-    var trusted by remember { mutableStateOf(entry.trusted) }
-    var error by remember { mutableStateOf("") }
-    val draft = remember { PolicyDraft(entry.policy) }
-    val exports = remember { entry.exportsList.toMutableStateList() }
-    var addingExport by remember { mutableStateOf(false) }
-
-    EditorPage(
-        "本地应用规则",
-        close,
-        save = {
-            runCatching {
-                val policy = draft.build(packageName.trim(), 0, state.local.folderTemplatesList)
-                entry.toBuilder().setPackageName(packageName.trim()).setTitle(title.trim()).setNote(note).setAuthor(author.trim()).setTrusted(trusted)
-                    .setPolicy(policy).clearTemplateIds().addAllTemplateIds(policy.templateIdsList).clearExports().addAllExports(exports)
-                    .setUpdatedMs(System.currentTimeMillis()).build().also { LocalRules.validateRule(it, state.local.folderTemplatesList) }
-            }.onSuccess { state.saveLocalRule(it); close() }.onFailure { error = it.message ?: "本地规则无效" }
-        },
-        enabled = !state.busy,
-        confirmLabel = "保存到规则库",
-    ) {
-        SectionCard {
-            if (entry.packageName.isEmpty()) AppPicker(state.apps.filter { it.uid % 100000 in 10000..19999 }, state.apps.firstOrNull { it.packageName == packageName }) {
-                packageName = it.packageName; if (title.isEmpty()) title = it.name
-            }
-            OutlinedTextField(packageName, { packageName = it }, Modifier.fillMaxWidth(), label = { AppText("应用包名") }, enabled = entry.packageName.isEmpty())
-            OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), label = { AppText("规则名称") })
-            OutlinedTextField(author, { author = it }, Modifier.fillMaxWidth(), label = { AppText("作者或来源备注，可留空") })
-            OutlinedTextField(note, { note = it }, Modifier.fillMaxWidth(), minLines = 2, label = { AppText("说明或观察记录") })
-            ToggleLine("我已审阅此本地规则", trusted) { trusted = it }
-        }
-        PolicyFields(state, draft, state.apps.firstOrNull { it.packageName == packageName.trim() })
-        SectionCard {
-            Heading("导出规则", "路径均相对应用隔离空间和公共存储，可跨设备恢复")
-            for ((index, export) in exports.withIndex()) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                    AppText("${export.sourceRelative.ifEmpty { "整个隔离空间" }} → ${export.targetRelative}", Modifier.weight(1f))
-                    TextButton(onClick = { exports.removeAt(index) }) { AppText("删除") }
-                }
-            }
-            OutlinedButton(onClick = { addingExport = true }, enabled = state.connected && exports.size < 32) { AppText("添加导出规则") }
-            if (error.isNotEmpty()) AppText(error, color = MaterialTheme.colorScheme.error)
-        }
-    }
-    if (addingExport) LocalExportEditor(state, packageName.trim()) { value -> if (value != null) exports += value; addingExport = false }
-}
-
-@Composable
-private fun LocalExportEditor(state: ManagerState, packageName: String, done: (LocalExportRule?) -> Unit) {
-    var source by remember { mutableStateOf("") }
-    var target by remember { mutableStateOf("") }
-    var delete by remember { mutableStateOf(false) }
-    var pickingSource by remember { mutableStateOf(false) }
-    var pickingTarget by remember { mutableStateOf(false) }
-    val targetApp = remember(packageName, state.apps) { state.apps.firstOrNull { it.packageName == packageName } }
-    val valid = (source.isEmpty() || ManagerValidation.relative(source.trim())) && ManagerValidation.relative(target.trim())
-    AlertDialog(
-        onDismissRequest = { done(null) },
-        title = { AppText("本地导出规则") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
-                        onClick = { pickingSource = true },
-                        enabled = state.connected && targetApp != null,
-                        modifier = Modifier.weight(1f),
-                    ) { AppText(if (source.isEmpty()) "来源：整个隔离空间" else "来源：$source") }
-                    if (source.isNotEmpty()) {
-                        TextButton(onClick = { source = "" }) { AppText("重置") }
-                    }
-                }
-                OutlinedButton(
-                    onClick = { pickingTarget = true },
-                    enabled = state.connected,
-                    modifier = Modifier.fillMaxWidth(),
-                ) { AppText(if (target.isEmpty()) "选择公共目标目录" else "目标：$target") }
-                ToggleLine("源文件删除时同步删除目标副本", delete) { delete = it }
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    done(
-                        LocalExportRule.newBuilder().setSourceRelative(source.trim()).setTargetRelative(target.trim())
-                            .setBackend(ExportBackend.EXPORT_BACKEND_ATOMIC_COPY).setPropagateDelete(delete).build(),
-                    )
-                },
-                enabled = valid,
-            ) { AppText("添加") }
-        },
-        dismissButton = { TextButton(onClick = { done(null) }) { AppText("取消") } },
-    )
-    if (pickingSource && targetApp != null) {
-        DirectoryPicker(state, app = targetApp, title = "选择来源子目录") { value ->
-            value?.singleOrNull()?.let { source = it }
-            pickingSource = false
-        }
-    }
-    if (pickingTarget) {
-        DirectoryPicker(state, userId = state.userId, title = "选择公共目标目录") { value ->
-            value?.singleOrNull()?.let { target = it }
-            pickingTarget = false
-        }
-    }
-}

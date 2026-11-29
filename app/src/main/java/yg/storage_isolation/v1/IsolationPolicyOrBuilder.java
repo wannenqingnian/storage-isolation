@@ -304,4 +304,15 @@ public interface IsolationPolicyOrBuilder extends
    */
   com.google.protobuf.ByteString
       getReadonlyDirsBytes(int index);
+
+  /**
+   * <pre>
+   * Transparently redirect hidden (`.`-prefixed) subdirectories created inside
+   * whitelisted public directories into the app's isolated storage root.
+   * </pre>
+   *
+   * <code>bool redirect_hidden_dirs = 15;</code>
+   * @return The redirectHiddenDirs.
+   */
+  boolean getRedirectHiddenDirs();
 }

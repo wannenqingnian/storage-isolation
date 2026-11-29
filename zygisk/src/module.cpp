@@ -343,7 +343,8 @@ public:
         __android_log_print(result ? ANDROID_LOG_INFO : ANDROID_LOG_ERROR, kTag,
                             "pid=%d isolation=%s", getpid(), result ? "committed" : "failed");
         }
-        const bool monitor_install = monitor_ || (result && policy_.published_dirs_size());
+        const bool monitor_install = monitor_ ||
+            (result && (policy_.published_dirs_size() || policy_.redirect_hidden_dirs()));
         const bool monitor_installed = monitor_install &&
             yg::InstallMonitorHooks(api_, env_, app_data_.c_str(), hello_.uid, hello_.starttime,
                                     result != 0, policy_, monitor_);

@@ -171,7 +171,7 @@ object ManagerValidation {
     fun configurationBackup(value: ManagerBackup) {
         backup(value)
         require(value.hasSettings() || value.rulesCount > 0 || value.hasExportConfig() ||
-            value.hasMonitorConfig() || value.hasMonitorFilter() || value.hasNewAppDefaults()) { "这是本地规则库文件，请在“规则”页导入" }
+            value.hasMonitorConfig() || value.hasMonitorFilter() || value.hasNewAppDefaults()) { "这是目录模板文件，请在“目录模板”页导入" }
     }
 
     fun effectiveExports(config: ExportEngineConfig): ExportEngineConfig = config.toBuilder()
