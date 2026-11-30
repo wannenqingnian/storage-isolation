@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.darkColorScheme
@@ -38,6 +39,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -256,10 +261,152 @@ private val GlassDarkStatusPalette = StatusPalette(
     cardBorder = Color(0x3DFFFFFF),
 )
 
+internal data class AccentPreset(val argb: Int, val label: String)
+
+internal val LIQUID_GLASS_ACCENT_PRESETS: List<AccentPreset> = listOf(
+    AccentPreset(0, "默认青翠"),
+    AccentPreset(0xFF2563EB.toInt(), "冰川蓝"),
+    AccentPreset(0xFF7C3AED.toInt(), "极光紫"),
+    AccentPreset(0xFFE11D48.toInt(), "玫瑰红"),
+    AccentPreset(0xFFD97706.toInt(), "琥珀橙"),
+    AccentPreset(0xFF059669.toInt(), "翡翠绿"),
+    AccentPreset(0xFFDB2777.toInt(), "樱花粉"),
+    AccentPreset(0xFF0891B2.toInt(), "湖水青"),
+)
+
+internal fun argbToHsl(argb: Int): FloatArray {
+    val r = ((argb ushr 16) and 0xFF) / 255f
+    val g = ((argb ushr 8) and 0xFF) / 255f
+    val b = (argb and 0xFF) / 255f
+    val maxC = max(r, max(g, b))
+    val minC = min(r, min(g, b))
+    val delta = maxC - minC
+    val l = (maxC + minC) / 2f
+    val s = if (delta == 0f) 0f else delta / (1f - abs(2f * l - 1f))
+    val h = when {
+        delta == 0f -> 0f
+        maxC == r -> 60f * (((g - b) / delta) % 6f)
+        maxC == g -> 60f * (((b - r) / delta) + 2f)
+        else -> 60f * (((r - g) / delta) + 4f)
+    }.let { if (it < 0f) it + 360f else it }
+    return floatArrayOf(h, s.coerceIn(0f, 1f), l.coerceIn(0f, 1f))
+}
+
+internal fun hslToArgb(hue: Float, saturation: Float, lightness: Float): Int {
+    val h = ((hue % 360f) + 360f) % 360f
+    val s = saturation.coerceIn(0f, 1f)
+    val l = lightness.coerceIn(0f, 1f)
+    val c = (1f - abs(2f * l - 1f)) * s
+    val x = c * (1f - abs((h / 60f) % 2f - 1f))
+    val m = l - c / 2f
+    val (r1, g1, b1) = when {
+        h < 60f -> Triple(c, x, 0f)
+        h < 120f -> Triple(x, c, 0f)
+        h < 180f -> Triple(0f, c, x)
+        h < 240f -> Triple(0f, x, c)
+        h < 300f -> Triple(x, 0f, c)
+        else -> Triple(c, 0f, x)
+    }
+    val r = ((r1 + m) * 255f).roundToInt().coerceIn(0, 255)
+    val g = ((g1 + m) * 255f).roundToInt().coerceIn(0, 255)
+    val b = ((b1 + m) * 255f).roundToInt().coerceIn(0, 255)
+    return (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+}
+
+internal fun parseHexColor(input: String): Int? {
+    val clean = input.trim().removePrefix("#")
+    if (clean.length != 6 || clean.any { it !in '0'..'9' && it !in 'a'..'f' && it !in 'A'..'F' }) return null
+    val rgb = clean.toLongOrNull(16) ?: return null
+    return (0xFF000000L or rgb).toInt()
+}
+
+internal fun formatHexColor(argb: Int): String =
+    String.format("#%06X", argb and 0xFFFFFF)
+
+private fun hslColor(h: Float, s: Float, l: Float): Color = Color(hslToArgb(h, s, l))
+
+internal fun buildLiquidGlassColorScheme(accentArgb: Int, dark: Boolean): ColorScheme {
+    val hsl = argbToHsl(accentArgb)
+    val h = hsl[0]
+    val s = hsl[1].coerceAtLeast(0.28f)
+    val secH = (h + 26f) % 360f
+    val terH = (h + 62f) % 360f
+    return if (dark) {
+        val primary = hslColor(h, (s * 0.92f).coerceIn(0.45f, 0.92f), 0.74f)
+        darkColorScheme(
+            primary = primary,
+            onPrimary = hslColor(h, (s * 0.85f).coerceAtMost(0.90f), 0.12f),
+            primaryContainer = hslColor(h, (s * 0.68f).coerceIn(0.32f, 0.72f), 0.24f),
+            onPrimaryContainer = hslColor(h, (s * 0.85f).coerceAtMost(0.92f), 0.92f),
+            secondary = hslColor(secH, (s * 0.68f).coerceIn(0.35f, 0.78f), 0.74f),
+            onSecondary = hslColor(secH, 0.65f, 0.14f),
+            secondaryContainer = hslColor(secH, (s * 0.50f).coerceIn(0.26f, 0.58f), 0.25f),
+            onSecondaryContainer = hslColor(secH, 0.75f, 0.90f),
+            tertiary = hslColor(terH, (s * 0.65f).coerceIn(0.35f, 0.78f), 0.78f),
+            onTertiary = hslColor(terH, 0.58f, 0.16f),
+            tertiaryContainer = hslColor(terH, (s * 0.45f).coerceIn(0.25f, 0.55f), 0.28f),
+            onTertiaryContainer = hslColor(terH, 0.78f, 0.92f),
+            error = Color(0xFFFFB4AB),
+            onError = Color(0xFF690005),
+            errorContainer = Color(0xFF7D1F1A),
+            onErrorContainer = Color(0xFFFFDAD6),
+            background = hslColor(h, (s * 0.34f).coerceIn(0.14f, 0.32f), 0.06f),
+            onBackground = hslColor(h, 0.18f, 0.93f),
+            surface = hslColor(h, (s * 0.30f).coerceIn(0.12f, 0.28f), 0.10f),
+            onSurface = hslColor(h, 0.18f, 0.93f),
+            surfaceVariant = hslColor(h, (s * 0.26f).coerceIn(0.12f, 0.26f), 0.18f),
+            onSurfaceVariant = hslColor(h, 0.16f, 0.74f),
+            outline = hslColor(h, 0.16f, 0.51f),
+            outlineVariant = hslColor(h, 0.22f, 0.23f),
+            surfaceContainerLowest = hslColor(h, 0.26f, 0.07f),
+            surfaceContainerLow = hslColor(h, 0.25f, 0.12f),
+            surfaceContainer = hslColor(h, 0.24f, 0.15f),
+            surfaceContainerHigh = hslColor(h, 0.23f, 0.19f),
+            surfaceContainerHighest = hslColor(h, 0.22f, 0.23f),
+            surfaceTint = primary,
+        )
+    } else {
+        val primary = hslColor(h, s.coerceIn(0.42f, 0.90f), hsl[2].coerceIn(0.32f, 0.44f))
+        lightColorScheme(
+            primary = primary,
+            onPrimary = Color.White,
+            primaryContainer = hslColor(h, (s * 0.80f).coerceIn(0.38f, 0.88f), 0.89f),
+            onPrimaryContainer = hslColor(h, (s * 0.85f).coerceAtMost(0.92f), 0.16f),
+            secondary = hslColor(secH, (s * 0.62f).coerceIn(0.32f, 0.72f), 0.38f),
+            onSecondary = Color.White,
+            secondaryContainer = hslColor(secH, (s * 0.70f).coerceIn(0.34f, 0.80f), 0.90f),
+            onSecondaryContainer = hslColor(secH, 0.70f, 0.18f),
+            tertiary = hslColor(terH, (s * 0.58f).coerceIn(0.30f, 0.70f), 0.42f),
+            onTertiary = Color.White,
+            tertiaryContainer = hslColor(terH, (s * 0.68f).coerceIn(0.34f, 0.80f), 0.91f),
+            onTertiaryContainer = hslColor(terH, 0.65f, 0.20f),
+            error = Color(0xFFBA1A1A),
+            onError = Color.White,
+            errorContainer = Color(0xFFFFDAD6),
+            onErrorContainer = Color(0xFF410002),
+            background = hslColor(h, (s * 0.36f).coerceIn(0.14f, 0.34f), 0.95f),
+            onBackground = hslColor(h, 0.24f, 0.10f),
+            surface = hslColor(h, (s * 0.30f).coerceIn(0.12f, 0.28f), 0.97f),
+            onSurface = hslColor(h, 0.24f, 0.10f),
+            surfaceVariant = hslColor(h, (s * 0.28f).coerceIn(0.12f, 0.28f), 0.90f),
+            onSurfaceVariant = hslColor(h, 0.18f, 0.32f),
+            outline = hslColor(h, 0.16f, 0.48f),
+            outlineVariant = hslColor(h, 0.24f, 0.84f),
+            surfaceContainerLowest = Color.White,
+            surfaceContainerLow = hslColor(h, 0.28f, 0.96f),
+            surfaceContainer = hslColor(h, 0.28f, 0.94f),
+            surfaceContainerHigh = hslColor(h, 0.26f, 0.91f),
+            surfaceContainerHighest = hslColor(h, 0.26f, 0.88f),
+            surfaceTint = primary,
+        )
+    }
+}
+
 @Composable
 internal fun StorageIsolationTheme(
     themeMode: Int,
     dynamicColor: Boolean,
+    accentColor: Int = 0,
     content: @Composable () -> Unit,
 ) {
     val liquidGlass = themeMode == 3
@@ -270,6 +417,7 @@ internal fun StorageIsolationTheme(
     }
     val context = LocalContext.current
     val colors = when {
+        liquidGlass && accentColor != 0 -> buildLiquidGlassColorScheme(accentColor, dark)
         liquidGlass && dynamicColor && Build.VERSION.SDK_INT >= 31 ->
             if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         liquidGlass -> if (dark) GlassDarkColors else GlassLightColors
@@ -299,29 +447,34 @@ internal fun LiquidGlassBackdrop(modifier: Modifier = Modifier) {
         Box(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
         return
     }
-    val primary = MaterialTheme.colorScheme.primary
-    val tertiary = MaterialTheme.colorScheme.tertiary
+    val scheme = MaterialTheme.colorScheme
+    val primary = scheme.primary
+    val secondary = scheme.secondary
+    val tertiary = scheme.tertiary
+    val primaryContainer = scheme.primaryContainer
+    val bg = scheme.background
+    val surfaceContainer = scheme.surfaceContainer
     Canvas(modifier.fillMaxSize()) {
         val w = size.width
         val h = size.height
         val baseGradient = if (glass.dark) {
-            listOf(Color(0xFF061015), Color(0xFF0A1722), Color(0xFF081412))
+            listOf(bg, surfaceContainer, bg)
         } else {
-            listOf(Color(0xFFE6F4F3), Color(0xFFE5EFFA), Color(0xFFEDF6F0))
+            listOf(bg, scheme.secondaryContainer.copy(alpha = 0.35f), surfaceContainer)
         }
         drawRect(Brush.linearGradient(colors = baseGradient, start = Offset.Zero, end = Offset(w, h)))
 
-        val orbAlphaA = if (glass.dark) 0.34f else 0.44f
-        val orbAlphaB = if (glass.dark) 0.28f else 0.38f
-        val orbAlphaC = if (glass.dark) 0.24f else 0.32f
-        val mintGlow = if (glass.dark) Color(0xFF0F766E) else Color(0xFF6EE7D8)
-        val skyGlow = if (glass.dark) Color(0xFF1D4ED8) else Color(0xFF7DD3FC)
-        val irisGlow = if (glass.dark) Color(0xFF4F46E5) else Color(0xFFC4B5FD)
-        val emeraldGlow = if (glass.dark) primary else Color(0xFF86EFAC)
+        val orbAlphaA = if (glass.dark) 0.30f else 0.34f
+        val orbAlphaB = if (glass.dark) 0.24f else 0.28f
+        val orbAlphaC = if (glass.dark) 0.20f else 0.24f
+        val glowA = if (glass.dark) primaryContainer else primary
+        val glowB = secondary
+        val glowC = tertiary
+        val glowD = primary
 
         drawCircle(
             brush = Brush.radialGradient(
-                colors = listOf(mintGlow.copy(alpha = orbAlphaA), Color.Transparent),
+                colors = listOf(glowA.copy(alpha = orbAlphaA), Color.Transparent),
                 center = Offset(w * 0.14f, h * 0.10f),
                 radius = w * 0.78f,
             ),
@@ -330,7 +483,7 @@ internal fun LiquidGlassBackdrop(modifier: Modifier = Modifier) {
         )
         drawCircle(
             brush = Brush.radialGradient(
-                colors = listOf(skyGlow.copy(alpha = orbAlphaB), Color.Transparent),
+                colors = listOf(glowB.copy(alpha = orbAlphaB), Color.Transparent),
                 center = Offset(w * 0.92f, h * 0.26f),
                 radius = w * 0.72f,
             ),
@@ -339,7 +492,7 @@ internal fun LiquidGlassBackdrop(modifier: Modifier = Modifier) {
         )
         drawCircle(
             brush = Brush.radialGradient(
-                colors = listOf(irisGlow.copy(alpha = orbAlphaC), Color.Transparent),
+                colors = listOf(glowC.copy(alpha = orbAlphaC), Color.Transparent),
                 center = Offset(w * 0.18f, h * 0.64f),
                 radius = w * 0.68f,
             ),
@@ -348,7 +501,7 @@ internal fun LiquidGlassBackdrop(modifier: Modifier = Modifier) {
         )
         drawCircle(
             brush = Brush.radialGradient(
-                colors = listOf(emeraldGlow.copy(alpha = orbAlphaB * 0.85f), Color.Transparent),
+                colors = listOf(glowD.copy(alpha = orbAlphaB * 0.85f), Color.Transparent),
                 center = Offset(w * 0.84f, h * 0.86f),
                 radius = w * 0.75f,
             ),

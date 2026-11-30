@@ -1,6 +1,6 @@
 id=yg_storage_isolation
 name=Storage Isolation Rebuild
-version=0.8.11
-versionCode=19
+version=0.8.12
+versionCode=20
 author=Storage Isolation Rebuild
 description=Storage isolation for Magisk 31+ or KernelSU with NyaZygisk v2.5 (364)+; configure applications in the manager

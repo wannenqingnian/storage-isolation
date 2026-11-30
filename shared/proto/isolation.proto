@@ -356,6 +356,9 @@ message MonitorConfig {
   // Time-based history retention. DEFAULT uses seven days. Negative enum
   // values are intentionally avoided so old clients remain wire-compatible.
   MonitorRetention retention = 5;
+  // Include root/system/vendor native processes and backing /data/media
+  // structural events (e.g., OEM folders like oua_classifier).
+  bool include_system_processes = 6;
 }
 
 enum MonitorRetention {
@@ -481,7 +484,7 @@ message ManagerSettings {
   MonitorConfig monitor_config = 8;
   // Presentation and compatibility options are root-owned settings so they
   // can be included in the same local, user-controlled backup.
-  int32 theme_mode = 9;          // 0 system, 1 light, 2 dark
+  int32 theme_mode = 9;          // 0 system, 1 light, 2 dark, 3 liquid glass
   bool dynamic_color = 10;
   int32 language_mode = 11;      // 0 system, 1 simplified Chinese, 2 English
   float ui_scale = 12;           // 0 treated as 1.0, bounded to 0.75..1.5
@@ -489,6 +492,7 @@ message ManagerSettings {
   bool update_check_on_launch = 14;
   int32 update_channel = 15;     // 0 stable, 1 prerelease
   string update_repository = 16; // owner/repository for local update checks
+  uint32 accent_color = 17;      // 0 default, otherwise 0xFFRRGGBB ARGB accent
 }
 
 message MonitorReadRequest {

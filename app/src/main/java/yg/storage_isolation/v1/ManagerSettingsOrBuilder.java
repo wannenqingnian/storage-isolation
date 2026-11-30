@@ -143,4 +143,14 @@ public interface ManagerSettingsOrBuilder extends
    */
   com.google.protobuf.ByteString
       getUpdateRepositoryBytes();
+
+  /**
+   * <pre>
+   * 0 default, otherwise 0xFFRRGGBB ARGB accent
+   * </pre>
+   *
+   * <code>uint32 accent_color = 17;</code>
+   * @return The accentColor.
+   */
+  int getAccentColor();
 }

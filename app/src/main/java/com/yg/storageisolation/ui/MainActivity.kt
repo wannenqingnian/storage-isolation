@@ -58,6 +58,7 @@ class MainActivity : ComponentActivity() {
                 StorageIsolationTheme(
                     themeMode = stored.themeMode,
                     dynamicColor = stored.dynamicColor,
+                    accentColor = stored.accentColor,
                 ) {
                     ManagerScreens(state)
                 }

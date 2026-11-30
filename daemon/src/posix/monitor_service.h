@@ -39,11 +39,16 @@ private:
                                 const std::string& path,
                                 const std::string& target,
                                 bool record_entry);
+    bool IsRecentPathEvent(int64_t timestamp_ms,
+                           const std::string& op_group,
+                           const std::string& path);
     void Run();
     bool AddTree(const std::string& path, unsigned depth);
+    bool AddBackingTree(const std::string& path, unsigned depth);
     void RemoveTree(const std::string& path);
     bool SetupFanotify(std::string& error);
     void ReadInotify();
+    void ReadBackingInotify();
     void ReadFanotify();
     void Record(const std::string& path, storage_isolation::v1::MonitorKind kind,
                 storage_isolation::v1::MonitorBackend backend, bool directory,
@@ -63,6 +68,7 @@ private:
     std::string data_root_;
     bool history_dirty_ = false;
     bool kernel_watch_ = false;
+    bool backing_watch_ = false;
     int64_t session_start_ms_ = 0;
     int64_t last_overflow_ms_ = 0;
     std::deque<RecentMonitorEvent> recent_fuse_events_;

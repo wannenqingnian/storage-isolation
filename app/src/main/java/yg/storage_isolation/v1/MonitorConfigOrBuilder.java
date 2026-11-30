@@ -83,4 +83,15 @@ public interface MonitorConfigOrBuilder extends
    * @return The retention.
    */
   yg.storage_isolation.v1.MonitorRetention getRetention();
+
+  /**
+   * <pre>
+   * Include root/system/vendor native processes and backing /data/media
+   * structural events (e.g., OEM folders like oua_classifier).
+   * </pre>
+   *
+   * <code>bool include_system_processes = 6;</code>
+   * @return The includeSystemProcesses.
+   */
+  boolean getIncludeSystemProcesses();
 }

@@ -63,6 +63,7 @@ internal fun restoreLocalConfiguration(
         next.setSettings(next.settings.toBuilder()
             .setThemeMode(backup.settings.themeMode)
             .setDynamicColor(backup.settings.dynamicColor)
+            .setAccentColor(backup.settings.accentColor)
             .setLanguageMode(backup.settings.languageMode)
             .setUiScale(backup.settings.uiScale)
             .setFuseFixerEnabled(backup.settings.fuseFixerEnabled)

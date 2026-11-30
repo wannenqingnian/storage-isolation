@@ -101,7 +101,7 @@ internal data class GroupedMonitorRecord(val record: MonitorRecord, val count: I
 
 internal fun monitorSearchMatches(record: MonitorRecord, query: String, appName: String): Boolean {
     val keyword = query.trim()
-    return keyword.isEmpty() || listOf(appName, record.packageName, record.path, record.targetPath, record.resolvedPath)
+    return keyword.isEmpty() || listOf(appName, record.packageName, record.command, record.path, record.targetPath, record.resolvedPath)
         .any { it.contains(keyword, ignoreCase = true) }
 }
 
@@ -252,8 +252,12 @@ internal fun MonitorScreen(
                         )
                         AppText(
                             if (running) {
-                                if (state.monitor.metrics.activeWatches == 0 && state.monitor.metrics.backend == MonitorBackend.MONITOR_BACKEND_AUTO) {
-                                    "应用调用监视"
+                                if (state.monitor.metrics.backend == MonitorBackend.MONITOR_BACKEND_AUTO) {
+                                    if (state.monitor.metrics.activeWatches > 0) {
+                                        "应用调用 + ${state.monitor.metrics.activeWatches} 个目录监听"
+                                    } else {
+                                        "应用调用监视"
+                                    }
                                 } else {
                                     "${state.monitor.metrics.activeWatches} 个监听目录"
                                 }
@@ -437,11 +441,13 @@ internal fun MonitorScreen(
                     }
                     Column(Modifier.weight(1f)) {
                         val displayTitle = app?.name ?: record.packageName.ifEmpty {
-                            when (record.kind) {
-                                MonitorKind.MONITOR_COVERAGE_GAP,
-                                MonitorKind.MONITOR_OVERFLOW,
-                                MonitorKind.MONITOR_ROOT_LOST -> "内核监视状态"
-                                else -> "内核目录变化（未归属应用）"
+                            record.command.ifEmpty {
+                                when (record.kind) {
+                                    MonitorKind.MONITOR_COVERAGE_GAP,
+                                    MonitorKind.MONITOR_OVERFLOW,
+                                    MonitorKind.MONITOR_ROOT_LOST -> "内核监视状态"
+                                    else -> "内核目录变化（未归属应用）"
+                                }
                             }
                         }
                         AppText(

@@ -73,6 +73,20 @@ bool ShouldSkipPrivateUnderRoots(
     return matches_private(path) && (target.empty() || matches_private(target));
 }
 
+std::string SharedStorageToBacking(const std::string& path) {
+    static constexpr const char kPrefix[] = "/storage/emulated/";
+    static constexpr size_t kPrefixLen = sizeof(kPrefix) - 1;
+    if (path.rfind(kPrefix, 0) != 0) return {};
+    return "/data/media/" + path.substr(kPrefixLen);
+}
+
+std::string BackingToSharedStorage(const std::string& path) {
+    static constexpr const char kPrefix[] = "/data/media/";
+    static constexpr size_t kPrefixLen = sizeof(kPrefix) - 1;
+    if (path.rfind(kPrefix, 0) != 0) return {};
+    return "/storage/emulated/" + path.substr(kPrefixLen);
+}
+
 int OpenDirectory(const std::string& raw_path) {
     const std::string path = CanonicalUserDataPath(raw_path);
     int fd = open("/", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
@@ -267,6 +281,21 @@ pkg::MonitorControlReply MonitorService::Start(pkg::MonitorConfig config) {
         }
     } else if (error.empty()) {
         metrics_.set_backend(pkg::MONITOR_BACKEND_AUTO);
+        if (config_.include_system_processes()) {
+            notify_fd_ = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+            if (notify_fd_ >= 0) {
+                for (const auto& root : config_.roots()) {
+                    const std::string backing = SharedStorageToBacking(root);
+                    if (!backing.empty()) AddBackingTree(backing, 0);
+                }
+                if (!watches_.empty()) {
+                    backing_watch_ = true;
+                } else {
+                    close(notify_fd_);
+                    notify_fd_ = -1;
+                }
+            }
+        }
     }
     if (!error.empty()) {
         Stop();
@@ -312,6 +341,7 @@ pkg::MonitorControlReply MonitorService::Stop() {
     }
     watches_.clear();
     kernel_watch_ = false;
+    backing_watch_ = false;
     SetFuseMonitorFlag(false);
     ReadFuseOperations(false);
     ReadAppOperations(false);
@@ -385,6 +415,42 @@ bool MonitorService::AddTree(const std::string& path, unsigned depth) {
         struct stat st{};
         if (fstatat(dirfd(directory), entry->d_name, &st, AT_SYMLINK_NOFOLLOW) == 0 && S_ISDIR(st.st_mode)) {
             AddTree(child, depth + 1);
+        }
+    }
+    closedir(directory);
+    return true;
+}
+
+bool MonitorService::AddBackingTree(const std::string& path, unsigned depth) {
+    if (stopping_ || notify_fd_ < 0 || depth > 1 || !core::IsExportPath(path, true)) return false;
+    for (const auto& watch : watches_) if (watch.second == path) return true;
+    if (watches_.size() >= 256 || watches_.size() >= config_.max_watches()) return false;
+    const int fd = OpenDirectory(path);
+    if (fd < 0) return false;
+    const uint32_t mask = IN_CREATE | IN_DELETE | IN_MOVED_FROM | IN_MOVED_TO |
+                          IN_DELETE_SELF | IN_MOVE_SELF | IN_ONLYDIR;
+    const std::string descriptor = "/proc/self/fd/" + std::to_string(fd);
+    const int wd = inotify_add_watch(notify_fd_, descriptor.c_str(), mask);
+    if (wd < 0 || watches_.count(wd)) {
+        close(fd);
+        return false;
+    }
+    watches_[wd] = path;
+    if (depth >= 1) {
+        close(fd);
+        return true;
+    }
+    DIR* directory = fdopendir(fd);
+    if (!directory) { close(fd); return false; }
+    while (!stopping_) {
+        const dirent* entry = readdir(directory);
+        if (!entry) break;
+        if (!strcmp(entry->d_name, ".") || !strcmp(entry->d_name, "..") ||
+            !strcmp(entry->d_name, "Android")) continue;
+        const std::string child = path + "/" + entry->d_name;
+        struct stat st{};
+        if (fstatat(dirfd(directory), entry->d_name, &st, AT_SYMLINK_NOFOLLOW) == 0 && S_ISDIR(st.st_mode)) {
+            AddBackingTree(child, depth + 1);
         }
     }
     closedir(directory);
@@ -493,6 +559,63 @@ void MonitorService::ReadInotify() {
     }
 }
 
+void MonitorService::ReadBackingInotify() {
+    alignas(inotify_event) char buffer[64 * 1024];
+    for (int batch = 0; batch < 8 && !stopping_; ++batch) {
+        const ssize_t count = read(notify_fd_, buffer, sizeof(buffer));
+        if (count < 0 && errno == EINTR) continue;
+        if (count <= 0) break;
+        const int64_t now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::system_clock::now().time_since_epoch()).count();
+        for (size_t offset = 0; offset < static_cast<size_t>(count);) {
+            const auto* event = reinterpret_cast<const inotify_event*>(buffer + offset);
+            offset += sizeof(inotify_event) + event->len;
+            if (event->mask & IN_Q_OVERFLOW) {
+                metrics_.set_kernel_overflows(metrics_.kernel_overflows() + 1);
+                continue;
+            }
+            const auto it = watches_.find(event->wd);
+            if (it == watches_.end()) continue;
+            const std::string backing_dir = it->second;
+            if (event->mask & IN_IGNORED) { watches_.erase(it); continue; }
+            if (event->mask & (IN_MOVE_SELF | IN_DELETE_SELF)) {
+                RemoveTree(backing_dir);
+                continue;
+            }
+            const bool is_dir = (event->mask & IN_ISDIR) != 0;
+            const std::string backing_path = event->len ? backing_dir + "/" + event->name : backing_dir;
+            const std::string public_path = BackingToSharedStorage(backing_path);
+            if (public_path.empty() || !core::IsExportPath(public_path, true) ||
+                ShouldSkipPrivateUnderRoots(config_.roots(), public_path)) {
+                continue;
+            }
+            if (is_dir && (event->mask & (IN_DELETE | IN_MOVED_FROM))) RemoveTree(backing_path);
+            if (is_dir && (event->mask & (IN_CREATE | IN_MOVED_TO))) {
+                bool is_root_child = false;
+                for (const auto& root : config_.roots()) {
+                    if (SharedStorageToBacking(root) == backing_dir) {
+                        is_root_child = true;
+                        break;
+                    }
+                }
+                if (is_root_child && (!event->len || strcmp(event->name, "Android") != 0)) {
+                    AddBackingTree(backing_path, 1);
+                }
+            }
+            for (const auto& item : kNames) {
+                if (!(event->mask & item.first)) continue;
+                std::string op_group = "open";
+                if (item.second == pkg::MONITOR_CREATE) op_group = is_dir ? "mkdir" : "create";
+                else if (item.second == pkg::MONITOR_DELETE) op_group = "delete";
+                else if (item.second == pkg::MONITOR_MOVED_FROM || item.second == pkg::MONITOR_MOVED_TO) op_group = "rename";
+                if (IsRecentPathEvent(now_ms, op_group, public_path)) continue;
+                metrics_.set_events_received(metrics_.events_received() + 1);
+                Record(public_path, item.second, pkg::MONITOR_BACKEND_INOTIFY, is_dir, event->cookie);
+            }
+        }
+    }
+}
+
 void MonitorService::ReadFanotify() {
     alignas(fanotify_event_metadata) char buffer[64 * 1024];
     for (int batch = 0; batch < 8 && !stopping_; ++batch) {
@@ -541,6 +664,16 @@ void MonitorService::Run() {
             if (ready < 0 && errno != EINTR) { metrics_.set_last_error("monitor poll failed"); break; }
             if (fds[0].revents & POLLIN) ReadInotify();
             if (fan_fd_ >= 0 && (fds[1].revents & POLLIN)) ReadFanotify();
+        } else if (backing_watch_ && notify_fd_ >= 0) {
+            pollfd fds[] = {{notify_fd_, POLLIN, 0}, {wake_fd_, POLLIN, 0}};
+            const int ready = poll(fds, 2, 500);
+            if (stopping_) break;
+            if (ready < 0 && errno != EINTR) { metrics_.set_last_error("monitor poll failed"); break; }
+            if (fds[0].revents & POLLIN) {
+                ReadFuseOperations();
+                ReadAppOperations();
+                ReadBackingInotify();
+            }
         } else {
             pollfd wake = {wake_fd_, POLLIN, 0};
             const int ready = poll(&wake, 1, 500);
@@ -644,6 +777,9 @@ void MonitorService::ReadAppOperations(bool enabled) {
             if (!provider && IsDuplicateRecentEvent(identity.uid, packet.timestamp_ms, operation, path, target, false)) {
                 continue;
             }
+            if (!provider) {
+                IsDuplicateRecentEvent(identity.uid, packet.timestamp_ms, operation, path, target, true);
+            }
             core::procfs::ProcessIdentity after;
             if (!ReadProcessIdentity(pid, after) || !identity.Matches(after)) break;
             pkg::MonitorRecord record;
@@ -715,8 +851,12 @@ void MonitorService::SetFuseMonitorFlag(bool enabled) {
 }
 
 std::string MonitorService::ResolvePackageForUid(int32_t uid) {
-    if (uid < 1000) return {};
+    if (uid < 0) return {};
+    if (uid == 0) return "root";
     const int32_t app_id = uid % 100000;
+    if (app_id == 1000) return "android";
+    if (app_id == 2000) return "shell";
+    if (app_id < 1000) return {};
     const int64_t now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::steady_clock::now().time_since_epoch()).count();
     if (uid_package_cache_.empty() || now_ms - uid_cache_loaded_ms_ > 30000) {
@@ -738,7 +878,6 @@ std::string MonitorService::ResolvePackageForUid(int32_t uid) {
     }
     const auto it = uid_package_cache_.find(app_id);
     if (it != uid_package_cache_.end()) return it->second;
-    if (app_id == 1000) return "android";
     return {};
 }
 
@@ -774,6 +913,21 @@ bool MonitorService::IsDuplicateRecentEvent(int32_t uid, int64_t timestamp_ms,
     return false;
 }
 
+bool MonitorService::IsRecentPathEvent(int64_t timestamp_ms,
+                                       const std::string& op_group,
+                                       const std::string& path) {
+    for (const auto& entry : recent_fuse_events_) {
+        if ((entry.path == path || entry.target == path) &&
+            std::abs(timestamp_ms - entry.timestamp_ms) <= 600 &&
+            (entry.op_group == op_group ||
+             (entry.op_group == "create" && op_group == "open") ||
+             (entry.op_group == "open" && op_group == "create"))) {
+            return true;
+        }
+    }
+    return false;
+}
+
 void MonitorService::ReadFuseOperations(bool enabled) {
     if (data_root_ != "/data/adb/storage-isolation") return;
     static constexpr const char* kMediaProviders[] = {
@@ -806,8 +960,9 @@ void MonitorService::ReadFuseOperations(bool enabled) {
             FuseOperation packet;
             for (int batch = 0; batch < 512; ++batch) {
                 if (read(fd, &packet, sizeof(packet)) != sizeof(packet)) break;
+                const int32_t min_uid = config_.include_system_processes() ? 0 : 1000;
                 if (packet.magic != 0x59474631 || packet.size != sizeof(packet) ||
-                    packet.uid < 1000 || packet.timestamp_ms < session_start_ms_ ||
+                    packet.uid < min_uid || packet.timestamp_ms < session_start_ms_ ||
                     packet.error < 0 || packet.error > 4095 || (packet.flags & ~5u) ||
                     ((packet.flags & 1) ? packet.error != 0 : packet.error == 0) ||
                     !memchr(packet.path, 0, sizeof(packet.path)) ||
@@ -855,7 +1010,10 @@ void MonitorService::ReadFuseOperations(bool enabled) {
                 if (package.empty()) {
                     package = ResolvePackageForUid(packet.uid);
                 }
-                if (package.empty()) continue;
+                if (!config_.include_system_processes() && package.empty()) continue;
+                if (package.empty() && command.empty()) {
+                    command = "uid:" + std::to_string(packet.uid);
+                }
                 if (ShouldSkipPrivateUnderRoots(config_.roots(), path, target, package)) continue;
 
                 IsDuplicateRecentEvent(packet.uid, packet.timestamp_ms, operation,

@@ -441,11 +441,13 @@ class ManagerState(val context: Context, val client: DaemonClient, private val s
             fileTasks = tasksRequest.await()
             val loadedSettings = settingsRequest.await()
             val preservedTheme = if (loadedSettings.themeMode == 0 && local.settings.themeMode == 3) 3 else loadedSettings.themeMode
+            val preservedAccent = if (loadedSettings.accentColor == 0 && local.settings.accentColor != 0) local.settings.accentColor else loadedSettings.accentColor
             val startupPrefs = context.getSharedPreferences("startup", Context.MODE_PRIVATE)
             val needsBootDefault = !loadedSettings.startAtBoot &&
                 (loadedSettings.managerUid == 0 || !startupPrefs.getBoolean("boot_default_initialized", false))
             settings = loadedSettings.toBuilder()
                 .setThemeMode(preservedTheme)
+                .setAccentColor(preservedAccent)
                 .apply { if (needsBootDefault) startAtBoot = true }
                 .build()
             if (loadedSettings.managerUid != Process.myUid() || needsBootDefault) {
@@ -922,11 +924,14 @@ class ManagerState(val context: Context, val client: DaemonClient, private val s
                 throw error
             }
         }
-        return if (request.themeMode > 2 && reply.themeMode != request.themeMode) {
-            reply.toBuilder().setThemeMode(request.themeMode).build()
-        } else {
-            reply
+        val builder = reply.toBuilder()
+        if (request.themeMode > 2 && reply.themeMode != request.themeMode) {
+            builder.setThemeMode(request.themeMode)
         }
+        if (request.accentColor != 0 && reply.accentColor != request.accentColor) {
+            builder.setAccentColor(request.accentColor)
+        }
+        return builder.build()
     }
 
     fun saveSettings(value: ManagerSettings) = task("启动设置已保存") {
@@ -1183,6 +1188,7 @@ class ManagerState(val context: Context, val client: DaemonClient, private val s
                 .toBuilder()
                 .setThemeMode(backup.settings.themeMode)
                 .setDynamicColor(backup.settings.dynamicColor)
+                .setAccentColor(backup.settings.accentColor)
                 .setLanguageMode(backup.settings.languageMode)
                 .setUiScale(backup.settings.uiScale)
                 .setFuseFixerEnabled(backup.settings.fuseFixerEnabled)

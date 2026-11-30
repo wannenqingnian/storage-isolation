@@ -4936,6 +4936,7 @@ class MonitorConfig final :
     kMaxEventsFieldNumber = 3,
     kMaxWatchesFieldNumber = 4,
     kRetentionFieldNumber = 5,
+    kIncludeSystemProcessesFieldNumber = 6,
   };
   // repeated string roots = 1;
   int roots_size() const;
@@ -4997,6 +4998,15 @@ class MonitorConfig final :
   void _internal_set_retention(::yg::storage_isolation::v1::MonitorRetention value);
   public:
 
+  // bool include_system_processes = 6;
+  void clear_include_system_processes();
+  bool include_system_processes() const;
+  void set_include_system_processes(bool value);
+  private:
+  bool _internal_include_system_processes() const;
+  void _internal_set_include_system_processes(bool value);
+  public:
+
   // @@protoc_insertion_point(class_scope:yg.storage_isolation.v1.MonitorConfig)
  private:
   class _Internal;
@@ -5010,6 +5020,7 @@ class MonitorConfig final :
     uint32_t max_events_;
     uint32_t max_watches_;
     int retention_;
+    bool include_system_processes_;
     mutable ::PROTOBUF_NAMESPACE_ID::internal::CachedSize _cached_size_;
   };
   union { Impl_ _impl_; };
@@ -7008,6 +7019,7 @@ class ManagerSettings final :
     kLanguageModeFieldNumber = 11,
     kUiScaleFieldNumber = 12,
     kUpdateChannelFieldNumber = 15,
+    kAccentColorFieldNumber = 17,
   };
   // string update_repository = 16;
   void clear_update_repository();
@@ -7176,6 +7188,15 @@ class ManagerSettings final :
   void _internal_set_update_channel(int32_t value);
   public:
 
+  // uint32 accent_color = 17;
+  void clear_accent_color();
+  uint32_t accent_color() const;
+  void set_accent_color(uint32_t value);
+  private:
+  uint32_t _internal_accent_color() const;
+  void _internal_set_accent_color(uint32_t value);
+  public:
+
   // @@protoc_insertion_point(class_scope:yg.storage_isolation.v1.ManagerSettings)
  private:
   class _Internal;
@@ -7200,6 +7221,7 @@ class ManagerSettings final :
     int32_t language_mode_;
     float ui_scale_;
     int32_t update_channel_;
+    uint32_t accent_color_;
     mutable ::PROTOBUF_NAMESPACE_ID::internal::CachedSize _cached_size_;
   };
   union { Impl_ _impl_; };
@@ -14226,6 +14248,26 @@ inline void MonitorConfig::set_retention(::yg::storage_isolation::v1::MonitorRet
   // @@protoc_insertion_point(field_set:yg.storage_isolation.v1.MonitorConfig.retention)
 }
 
+// bool include_system_processes = 6;
+inline void MonitorConfig::clear_include_system_processes() {
+  _impl_.include_system_processes_ = false;
+}
+inline bool MonitorConfig::_internal_include_system_processes() const {
+  return _impl_.include_system_processes_;
+}
+inline bool MonitorConfig::include_system_processes() const {
+  // @@protoc_insertion_point(field_get:yg.storage_isolation.v1.MonitorConfig.include_system_processes)
+  return _internal_include_system_processes();
+}
+inline void MonitorConfig::_internal_set_include_system_processes(bool value) {
+  
+  _impl_.include_system_processes_ = value;
+}
+inline void MonitorConfig::set_include_system_processes(bool value) {
+  _internal_set_include_system_processes(value);
+  // @@protoc_insertion_point(field_set:yg.storage_isolation.v1.MonitorConfig.include_system_processes)
+}
+
 // -------------------------------------------------------------------
 
 // MonitorRecord
@@ -17305,6 +17347,26 @@ inline void ManagerSettings::set_allocated_update_repository(std::string* update
   }
 #endif // PROTOBUF_FORCE_COPY_DEFAULT_STRING
   // @@protoc_insertion_point(field_set_allocated:yg.storage_isolation.v1.ManagerSettings.update_repository)
+}
+
+// uint32 accent_color = 17;
+inline void ManagerSettings::clear_accent_color() {
+  _impl_.accent_color_ = 0u;
+}
+inline uint32_t ManagerSettings::_internal_accent_color() const {
+  return _impl_.accent_color_;
+}
+inline uint32_t ManagerSettings::accent_color() const {
+  // @@protoc_insertion_point(field_get:yg.storage_isolation.v1.ManagerSettings.accent_color)
+  return _internal_accent_color();
+}
+inline void ManagerSettings::_internal_set_accent_color(uint32_t value) {
+  
+  _impl_.accent_color_ = value;
+}
+inline void ManagerSettings::set_accent_color(uint32_t value) {
+  _internal_set_accent_color(value);
+  // @@protoc_insertion_point(field_set:yg.storage_isolation.v1.ManagerSettings.accent_color)
 }
 
 // -------------------------------------------------------------------

@@ -13,6 +13,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -36,6 +37,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -57,6 +59,7 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
 import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -2273,6 +2276,7 @@ internal fun MonitorControls(state: ManagerState) {
         mutableStateOf(state.local.monitorConfig.rootsList.let { it.isNotEmpty() && it != listOf(state.publicRoot) })
     }
     var backend by rememberSaveable(state.local.monitorConfig) { mutableStateOf(state.local.monitorConfig.backendValue) }
+    var includeSystemProcesses by rememberSaveable(state.local.monitorConfig) { mutableStateOf(state.local.monitorConfig.includeSystemProcesses) }
     var pickingRoots by remember { mutableStateOf(false) }
     var formError by remember { mutableStateOf("") }
     val running = state.connected && state.monitor.metrics.running
@@ -2286,6 +2290,12 @@ internal fun MonitorControls(state: ManagerState) {
             )
         }
         AppText("默认记录当前用户公共存储中的操作，无需填写目录。按应用、路径和结果筛选，请在记录列表使用“筛选”。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        ToggleLine("监视系统与原生进程", includeSystemProcesses) { if (!running && !state.busy) includeSystemProcesses = it }
+        AppText(
+            "开启后一并记录 root、系统及原生服务对共享存储的操作（含绕过 FUSE 的目录变化，如 oua_classifier）。修改后需重新开始监视生效。",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         TextButton(onClick = { advanced = !advanced }) { AppText(if (advanced) "收起高级设置" else "高级设置") }
         if (advanced) {
             ToggleLine("自定义采集目录范围", customScope) { if (!running && !state.busy) { customScope = it; formError = "" } }
@@ -2332,7 +2342,10 @@ internal fun MonitorControls(state: ManagerState) {
                 if (running) state.stopMonitor() else {
                     val config = MonitorConfig.newBuilder()
                         .addAllRoots(if (customScope) selectedRoots else listOf(state.publicRoot))
-                        .setBackend(MonitorBackend.forNumber(backend) ?: MonitorBackend.MONITOR_BACKEND_AUTO).build()
+                        .setBackend(MonitorBackend.forNumber(backend) ?: MonitorBackend.MONITOR_BACKEND_AUTO)
+                        .setRetention(state.local.monitorConfig.retention)
+                        .setIncludeSystemProcesses(includeSystemProcesses)
+                        .build()
                     val check = runCatching {
                         require(config.rootsCount > 0) { "请先选择监视目录" }
                         ManagerValidation.backup(state.local.toBuilder().setMonitorConfig(config).build())
@@ -2776,8 +2789,11 @@ private fun DiagnosticLogsPage(state: ManagerState, exportReport: () -> Unit, cl
 private fun AppearanceSettingsPage(state: ManagerState, initial: ManagerSettings, close: () -> Unit) {
     var themeMode by remember(initial) { mutableStateOf(initial.themeMode) }
     var dynamicColor by remember(initial) { mutableStateOf(initial.dynamicColor) }
+    var accentColor by remember(initial) { mutableStateOf(initial.accentColor) }
+    var customColorDialog by remember { mutableStateOf(false) }
     var uiScale by remember(initial) { mutableStateOf(if (initial.uiScale == 0f) 1f else initial.uiScale) }
     var languageMode by remember(initial) { mutableStateOf(initial.languageMode) }
+    val isPreset = LIQUID_GLASS_ACCENT_PRESETS.any { it.argb == accentColor }
     EditorPage(
         title = "外观、语言与缩放",
         close = close,
@@ -2786,6 +2802,7 @@ private fun AppearanceSettingsPage(state: ManagerState, initial: ManagerSettings
                 initial.toBuilder()
                     .setThemeMode(themeMode)
                     .setDynamicColor(dynamicColor)
+                    .setAccentColor(accentColor)
                     .setUiScale(uiScale)
                     .setLanguageMode(languageMode)
                     .build(),
@@ -2802,6 +2819,100 @@ private fun AppearanceSettingsPage(state: ManagerState, initial: ManagerSettings
                 }
             }
             ToggleLine("动态取色", dynamicColor) { dynamicColor = it }
+            if (themeMode == 3) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                Heading("液态玻璃强调色")
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    for (preset in LIQUID_GLASS_ACCENT_PRESETS) {
+                        val selected = accentColor == preset.argb
+                        val swatchColor = if (preset.argb == 0) Color(0xFF0A6E5C) else Color(preset.argb)
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { accentColor = preset.argb }
+                                .padding(horizontal = 4.dp, vertical = 2.dp),
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(swatchColor)
+                                    .border(
+                                        width = if (selected) 2.5.dp else 1.dp,
+                                        color = if (selected) MaterialTheme.colorScheme.onSurface else Color.White.copy(alpha = 0.65f),
+                                        shape = CircleShape,
+                                    ),
+                            ) {
+                                if (selected) {
+                                    Glyph("check", null, Modifier.size(18.dp), Color.White)
+                                }
+                            }
+                            AppText(
+                                preset.label,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    val customSelected = accentColor != 0 && !isPreset
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { customColorDialog = true }
+                            .padding(horizontal = 4.dp, vertical = 2.dp),
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (customSelected) Brush.linearGradient(listOf(Color(accentColor), Color(accentColor)))
+                                    else Brush.sweepGradient(
+                                        listOf(
+                                            Color(0xFFEF4444),
+                                            Color(0xFFF59E0B),
+                                            Color(0xFF10B981),
+                                            Color(0xFF3B82F6),
+                                            Color(0xFF8B5CF6),
+                                            Color(0xFFEF4444),
+                                        ),
+                                    ),
+                                )
+                                .border(
+                                    width = if (customSelected) 2.5.dp else 1.dp,
+                                    color = if (customSelected) MaterialTheme.colorScheme.onSurface else Color.White.copy(alpha = 0.65f),
+                                    shape = CircleShape,
+                                ),
+                        ) {
+                            Glyph(if (customSelected) "check" else "edit", null, Modifier.size(16.dp), Color.White)
+                        }
+                        AppText(
+                            if (customSelected) formatHexColor(accentColor) else "自定义",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (customSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                AppText(
+                    if (accentColor == 0) {
+                        if (dynamicColor) "当前使用默认强调色（已开启系统动态取色）。" else "当前使用液态玻璃默认青翠强调色。"
+                    } else {
+                        "已选强调色 ${formatHexColor(accentColor)}，保存后将同步应用于液态玻璃光晕与控件。"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
         SectionCard {
             Heading("界面语言")
@@ -2820,6 +2931,111 @@ private fun AppearanceSettingsPage(state: ManagerState, initial: ManagerSettings
             }
         }
     }
+    if (customColorDialog) {
+        CustomAccentColorDialog(
+            initialArgb = if (accentColor != 0) accentColor else 0xFF2563EB.toInt(),
+            onDismiss = { customColorDialog = false },
+            onConfirm = { picked ->
+                accentColor = picked
+                customColorDialog = false
+            },
+        )
+    }
+}
+
+@Composable
+private fun CustomAccentColorDialog(
+    initialArgb: Int,
+    onDismiss: () -> Unit,
+    onConfirm: (Int) -> Unit,
+) {
+    val initialHsl = remember(initialArgb) { argbToHsl(initialArgb) }
+    var hue by remember(initialArgb) { mutableStateOf(initialHsl[0]) }
+    var saturation by remember(initialArgb) { mutableStateOf(initialHsl[1].coerceIn(0.15f, 1f)) }
+    var lightness by remember(initialArgb) { mutableStateOf(initialHsl[2].coerceIn(0.22f, 0.78f)) }
+    var hexText by remember(initialArgb) { mutableStateOf(formatHexColor(initialArgb)) }
+    val currentArgb = hslToArgb(hue, saturation, lightness)
+    val hexError = parseHexColor(hexText) == null
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { AppText("自定义液态玻璃强调色") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(currentArgb))
+                        .padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    AppText("预览效果", color = Color.White, fontWeight = FontWeight.SemiBold)
+                    AppText(formatHexColor(currentArgb), color = Color.White, fontFamily = FontFamily.Monospace)
+                }
+                OutlinedTextField(
+                    value = hexText,
+                    onValueChange = { raw ->
+                        hexText = raw.take(7)
+                        parseHexColor(raw)?.let { parsed ->
+                            val nextHsl = argbToHsl(parsed)
+                            hue = nextHsl[0]
+                            saturation = nextHsl[1].coerceIn(0.15f, 1f)
+                            lightness = nextHsl[2].coerceIn(0.22f, 0.78f)
+                        }
+                    },
+                    label = { AppText("HEX 颜色值（如 #2563EB）") },
+                    singleLine = true,
+                    isError = hexError,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Column {
+                    AppText("色相 ${kotlin.math.round(hue).toInt()}°", style = MaterialTheme.typography.labelMedium)
+                    Slider(
+                        value = hue,
+                        onValueChange = {
+                            hue = it
+                            hexText = formatHexColor(hslToArgb(hue, saturation, lightness))
+                        },
+                        valueRange = 0f..360f,
+                    )
+                }
+                Column {
+                    AppText("饱和度 ${kotlin.math.round(saturation * 100f).toInt()}%", style = MaterialTheme.typography.labelMedium)
+                    Slider(
+                        value = saturation,
+                        onValueChange = {
+                            saturation = it
+                            hexText = formatHexColor(hslToArgb(hue, saturation, lightness))
+                        },
+                        valueRange = 0.15f..1f,
+                    )
+                }
+                Column {
+                    AppText("亮度 ${kotlin.math.round(lightness * 100f).toInt()}%", style = MaterialTheme.typography.labelMedium)
+                    Slider(
+                        value = lightness,
+                        onValueChange = {
+                            lightness = it
+                            hexText = formatHexColor(hslToArgb(hue, saturation, lightness))
+                        },
+                        valueRange = 0.22f..0.78f,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onConfirm(parseHexColor(hexText) ?: currentArgb) },
+                enabled = !hexError,
+            ) { AppText("使用此颜色") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { AppText("取消") }
+        },
+    )
 }
 
 @Composable

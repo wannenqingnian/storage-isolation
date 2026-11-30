@@ -292,6 +292,47 @@ public  final class MonitorConfig extends
     retention_ = 0;
   }
 
+  public static final int INCLUDE_SYSTEM_PROCESSES_FIELD_NUMBER = 6;
+  private boolean includeSystemProcesses_;
+  /**
+   * <pre>
+   * Include root/system/vendor native processes and backing /data/media
+   * structural events (e.g., OEM folders like oua_classifier).
+   * </pre>
+   *
+   * <code>bool include_system_processes = 6;</code>
+   * @return The includeSystemProcesses.
+   */
+  @java.lang.Override
+  public boolean getIncludeSystemProcesses() {
+    return includeSystemProcesses_;
+  }
+  /**
+   * <pre>
+   * Include root/system/vendor native processes and backing /data/media
+   * structural events (e.g., OEM folders like oua_classifier).
+   * </pre>
+   *
+   * <code>bool include_system_processes = 6;</code>
+   * @param value The includeSystemProcesses to set.
+   */
+  private void setIncludeSystemProcesses(boolean value) {
+    
+    includeSystemProcesses_ = value;
+  }
+  /**
+   * <pre>
+   * Include root/system/vendor native processes and backing /data/media
+   * structural events (e.g., OEM folders like oua_classifier).
+   * </pre>
+   *
+   * <code>bool include_system_processes = 6;</code>
+   */
+  private void clearIncludeSystemProcesses() {
+    
+    includeSystemProcesses_ = false;
+  }
+
   public static yg.storage_isolation.v1.MonitorConfig parseFrom(
       java.nio.ByteBuffer data)
       throws com.google.protobuf.InvalidProtocolBufferException {
@@ -676,6 +717,49 @@ public  final class MonitorConfig extends
       return this;
     }
 
+    /**
+     * <pre>
+     * Include root/system/vendor native processes and backing /data/media
+     * structural events (e.g., OEM folders like oua_classifier).
+     * </pre>
+     *
+     * <code>bool include_system_processes = 6;</code>
+     * @return The includeSystemProcesses.
+     */
+    @java.lang.Override
+    public boolean getIncludeSystemProcesses() {
+      return instance.getIncludeSystemProcesses();
+    }
+    /**
+     * <pre>
+     * Include root/system/vendor native processes and backing /data/media
+     * structural events (e.g., OEM folders like oua_classifier).
+     * </pre>
+     *
+     * <code>bool include_system_processes = 6;</code>
+     * @param value The includeSystemProcesses to set.
+     * @return This builder for chaining.
+     */
+    public Builder setIncludeSystemProcesses(boolean value) {
+      copyOnWrite();
+      instance.setIncludeSystemProcesses(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * Include root/system/vendor native processes and backing /data/media
+     * structural events (e.g., OEM folders like oua_classifier).
+     * </pre>
+     *
+     * <code>bool include_system_processes = 6;</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearIncludeSystemProcesses() {
+      copyOnWrite();
+      instance.clearIncludeSystemProcesses();
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:yg.storage_isolation.v1.MonitorConfig)
   }
   @java.lang.Override
@@ -697,10 +781,11 @@ public  final class MonitorConfig extends
             "maxEvents_",
             "maxWatches_",
             "retention_",
+            "includeSystemProcesses_",
           };
           java.lang.String info =
-              "\u0000\u0005\u0000\u0000\u0001\u0005\u0005\u0000\u0001\u0000\u0001\u021a\u0002\f" +
-              "\u0003\u000b\u0004\u000b\u0005\f";
+              "\u0000\u0006\u0000\u0000\u0001\u0006\u0006\u0000\u0001\u0000\u0001\u021a\u0002\f" +
+              "\u0003\u000b\u0004\u000b\u0005\f\u0006\u0007";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       // fall through

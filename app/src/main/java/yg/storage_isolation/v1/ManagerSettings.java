@@ -562,6 +562,44 @@ public  final class ManagerSettings extends
     
   }
 
+  public static final int ACCENT_COLOR_FIELD_NUMBER = 17;
+  private int accentColor_;
+  /**
+   * <pre>
+   * 0 default, otherwise 0xFFRRGGBB ARGB accent
+   * </pre>
+   *
+   * <code>uint32 accent_color = 17;</code>
+   * @return The accentColor.
+   */
+  @java.lang.Override
+  public int getAccentColor() {
+    return accentColor_;
+  }
+  /**
+   * <pre>
+   * 0 default, otherwise 0xFFRRGGBB ARGB accent
+   * </pre>
+   *
+   * <code>uint32 accent_color = 17;</code>
+   * @param value The accentColor to set.
+   */
+  private void setAccentColor(int value) {
+    
+    accentColor_ = value;
+  }
+  /**
+   * <pre>
+   * 0 default, otherwise 0xFFRRGGBB ARGB accent
+   * </pre>
+   *
+   * <code>uint32 accent_color = 17;</code>
+   */
+  private void clearAccentColor() {
+    
+    accentColor_ = 0;
+  }
+
   public static yg.storage_isolation.v1.ManagerSettings parseFrom(
       java.nio.ByteBuffer data)
       throws com.google.protobuf.InvalidProtocolBufferException {
@@ -1235,6 +1273,46 @@ public  final class ManagerSettings extends
       return this;
     }
 
+    /**
+     * <pre>
+     * 0 default, otherwise 0xFFRRGGBB ARGB accent
+     * </pre>
+     *
+     * <code>uint32 accent_color = 17;</code>
+     * @return The accentColor.
+     */
+    @java.lang.Override
+    public int getAccentColor() {
+      return instance.getAccentColor();
+    }
+    /**
+     * <pre>
+     * 0 default, otherwise 0xFFRRGGBB ARGB accent
+     * </pre>
+     *
+     * <code>uint32 accent_color = 17;</code>
+     * @param value The accentColor to set.
+     * @return This builder for chaining.
+     */
+    public Builder setAccentColor(int value) {
+      copyOnWrite();
+      instance.setAccentColor(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * 0 default, otherwise 0xFFRRGGBB ARGB accent
+     * </pre>
+     *
+     * <code>uint32 accent_color = 17;</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearAccentColor() {
+      copyOnWrite();
+      instance.clearAccentColor();
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:yg.storage_isolation.v1.ManagerSettings)
   }
   @java.lang.Override
@@ -1267,11 +1345,12 @@ public  final class ManagerSettings extends
             "updateCheckOnLaunch_",
             "updateChannel_",
             "updateRepository_",
+            "accentColor_",
           };
           java.lang.String info =
-              "\u0000\u0010\u0000\u0000\u0001\u0010\u0010\u0000\u0000\u0000\u0001\u0007\u0002\u0007" +
+              "\u0000\u0011\u0000\u0000\u0001\u0011\u0011\u0000\u0000\u0000\u0001\u0007\u0002\u0007" +
               "\u0003\u0007\u0004\u0007\u0005\u0007\u0006\u0004\u0007\t\b\t\t\u0004\n\u0007\u000b" +
-              "\u0004\f\u0001\r\u0007\u000e\u0007\u000f\u0004\u0010\u0208";
+              "\u0004\f\u0001\r\u0007\u000e\u0007\u000f\u0004\u0010\u0208\u0011\u000b";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       // fall through

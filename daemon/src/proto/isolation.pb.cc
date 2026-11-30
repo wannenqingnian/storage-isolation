@@ -412,6 +412,7 @@ PROTOBUF_CONSTEXPR MonitorConfig::MonitorConfig(
   , /*decltype(_impl_.max_events_)*/0u
   , /*decltype(_impl_.max_watches_)*/0u
   , /*decltype(_impl_.retention_)*/0
+  , /*decltype(_impl_.include_system_processes_)*/false
   , /*decltype(_impl_._cached_size_)*/{}} {}
 struct MonitorConfigDefaultTypeInternal {
   PROTOBUF_CONSTEXPR MonitorConfigDefaultTypeInternal()
@@ -598,6 +599,7 @@ PROTOBUF_CONSTEXPR ManagerSettings::ManagerSettings(
   , /*decltype(_impl_.language_mode_)*/0
   , /*decltype(_impl_.ui_scale_)*/0
   , /*decltype(_impl_.update_channel_)*/0
+  , /*decltype(_impl_.accent_color_)*/0u
   , /*decltype(_impl_._cached_size_)*/{}} {}
 struct ManagerSettingsDefaultTypeInternal {
   PROTOBUF_CONSTEXPR ManagerSettingsDefaultTypeInternal()
@@ -9059,12 +9061,13 @@ MonitorConfig::MonitorConfig(const MonitorConfig& from)
     , decltype(_impl_.max_events_){}
     , decltype(_impl_.max_watches_){}
     , decltype(_impl_.retention_){}
+    , decltype(_impl_.include_system_processes_){}
     , /*decltype(_impl_._cached_size_)*/{}};
 
   _internal_metadata_.MergeFrom<std::string>(from._internal_metadata_);
   ::memcpy(&_impl_.backend_, &from._impl_.backend_,
-    static_cast<size_t>(reinterpret_cast<char*>(&_impl_.retention_) -
-    reinterpret_cast<char*>(&_impl_.backend_)) + sizeof(_impl_.retention_));
+    static_cast<size_t>(reinterpret_cast<char*>(&_impl_.include_system_processes_) -
+    reinterpret_cast<char*>(&_impl_.backend_)) + sizeof(_impl_.include_system_processes_));
   // @@protoc_insertion_point(copy_constructor:yg.storage_isolation.v1.MonitorConfig)
 }
 
@@ -9078,6 +9081,7 @@ inline void MonitorConfig::SharedCtor(
     , decltype(_impl_.max_events_){0u}
     , decltype(_impl_.max_watches_){0u}
     , decltype(_impl_.retention_){0}
+    , decltype(_impl_.include_system_processes_){false}
     , /*decltype(_impl_._cached_size_)*/{}
   };
 }
@@ -9108,8 +9112,8 @@ void MonitorConfig::Clear() {
 
   _impl_.roots_.Clear();
   ::memset(&_impl_.backend_, 0, static_cast<size_t>(
-      reinterpret_cast<char*>(&_impl_.retention_) -
-      reinterpret_cast<char*>(&_impl_.backend_)) + sizeof(_impl_.retention_));
+      reinterpret_cast<char*>(&_impl_.include_system_processes_) -
+      reinterpret_cast<char*>(&_impl_.backend_)) + sizeof(_impl_.include_system_processes_));
   _internal_metadata_.Clear<std::string>();
 }
 
@@ -9165,6 +9169,14 @@ const char* MonitorConfig::_InternalParse(const char* ptr, ::_pbi::ParseContext*
           uint64_t val = ::PROTOBUF_NAMESPACE_ID::internal::ReadVarint64(&ptr);
           CHK_(ptr);
           _internal_set_retention(static_cast<::yg::storage_isolation::v1::MonitorRetention>(val));
+        } else
+          goto handle_unusual;
+        continue;
+      // bool include_system_processes = 6;
+      case 6:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<uint8_t>(tag) == 48)) {
+          _impl_.include_system_processes_ = ::PROTOBUF_NAMESPACE_ID::internal::ReadVarint64(&ptr);
+          CHK_(ptr);
         } else
           goto handle_unusual;
         continue;
@@ -9233,6 +9245,12 @@ uint8_t* MonitorConfig::_InternalSerialize(
       5, this->_internal_retention(), target);
   }
 
+  // bool include_system_processes = 6;
+  if (this->_internal_include_system_processes() != 0) {
+    target = stream->EnsureSpace(target);
+    target = ::_pbi::WireFormatLite::WriteBoolToArray(6, this->_internal_include_system_processes(), target);
+  }
+
   if (PROTOBUF_PREDICT_FALSE(_internal_metadata_.have_unknown_fields())) {
     target = stream->WriteRaw(_internal_metadata_.unknown_fields<std::string>(::PROTOBUF_NAMESPACE_ID::internal::GetEmptyString).data(),
         static_cast<int>(_internal_metadata_.unknown_fields<std::string>(::PROTOBUF_NAMESPACE_ID::internal::GetEmptyString).size()), target);
@@ -9279,6 +9297,11 @@ size_t MonitorConfig::ByteSizeLong() const {
       ::_pbi::WireFormatLite::EnumSize(this->_internal_retention());
   }
 
+  // bool include_system_processes = 6;
+  if (this->_internal_include_system_processes() != 0) {
+    total_size += 1 + 1;
+  }
+
   if (PROTOBUF_PREDICT_FALSE(_internal_metadata_.have_unknown_fields())) {
     total_size += _internal_metadata_.unknown_fields<std::string>(::PROTOBUF_NAMESPACE_ID::internal::GetEmptyString).size();
   }
@@ -9313,6 +9336,9 @@ void MonitorConfig::MergeFrom(const MonitorConfig& from) {
   if (from._internal_retention() != 0) {
     _this->_internal_set_retention(from._internal_retention());
   }
+  if (from._internal_include_system_processes() != 0) {
+    _this->_internal_set_include_system_processes(from._internal_include_system_processes());
+  }
   _this->_internal_metadata_.MergeFrom<std::string>(from._internal_metadata_);
 }
 
@@ -9332,8 +9358,8 @@ void MonitorConfig::InternalSwap(MonitorConfig* other) {
   _internal_metadata_.InternalSwap(&other->_internal_metadata_);
   _impl_.roots_.InternalSwap(&other->_impl_.roots_);
   ::PROTOBUF_NAMESPACE_ID::internal::memswap<
-      PROTOBUF_FIELD_OFFSET(MonitorConfig, _impl_.retention_)
-      + sizeof(MonitorConfig::_impl_.retention_)
+      PROTOBUF_FIELD_OFFSET(MonitorConfig, _impl_.include_system_processes_)
+      + sizeof(MonitorConfig::_impl_.include_system_processes_)
       - PROTOBUF_FIELD_OFFSET(MonitorConfig, _impl_.backend_)>(
           reinterpret_cast<char*>(&_impl_.backend_),
           reinterpret_cast<char*>(&other->_impl_.backend_));
@@ -12852,6 +12878,7 @@ ManagerSettings::ManagerSettings(const ManagerSettings& from)
     , decltype(_impl_.language_mode_){}
     , decltype(_impl_.ui_scale_){}
     , decltype(_impl_.update_channel_){}
+    , decltype(_impl_.accent_color_){}
     , /*decltype(_impl_._cached_size_)*/{}};
 
   _internal_metadata_.MergeFrom<std::string>(from._internal_metadata_);
@@ -12870,8 +12897,8 @@ ManagerSettings::ManagerSettings(const ManagerSettings& from)
     _this->_impl_.monitor_config_ = new ::yg::storage_isolation::v1::MonitorConfig(*from._impl_.monitor_config_);
   }
   ::memcpy(&_impl_.start_at_boot_, &from._impl_.start_at_boot_,
-    static_cast<size_t>(reinterpret_cast<char*>(&_impl_.update_channel_) -
-    reinterpret_cast<char*>(&_impl_.start_at_boot_)) + sizeof(_impl_.update_channel_));
+    static_cast<size_t>(reinterpret_cast<char*>(&_impl_.accent_color_) -
+    reinterpret_cast<char*>(&_impl_.start_at_boot_)) + sizeof(_impl_.accent_color_));
   // @@protoc_insertion_point(copy_constructor:yg.storage_isolation.v1.ManagerSettings)
 }
 
@@ -12896,6 +12923,7 @@ inline void ManagerSettings::SharedCtor(
     , decltype(_impl_.language_mode_){0}
     , decltype(_impl_.ui_scale_){0}
     , decltype(_impl_.update_channel_){0}
+    , decltype(_impl_.accent_color_){0u}
     , /*decltype(_impl_._cached_size_)*/{}
   };
   _impl_.update_repository_.InitDefault();
@@ -12940,8 +12968,8 @@ void ManagerSettings::Clear() {
   }
   _impl_.monitor_config_ = nullptr;
   ::memset(&_impl_.start_at_boot_, 0, static_cast<size_t>(
-      reinterpret_cast<char*>(&_impl_.update_channel_) -
-      reinterpret_cast<char*>(&_impl_.start_at_boot_)) + sizeof(_impl_.update_channel_));
+      reinterpret_cast<char*>(&_impl_.accent_color_) -
+      reinterpret_cast<char*>(&_impl_.start_at_boot_)) + sizeof(_impl_.accent_color_));
   _internal_metadata_.Clear<std::string>();
 }
 
@@ -13081,6 +13109,14 @@ const char* ManagerSettings::_InternalParse(const char* ptr, ::_pbi::ParseContex
         } else
           goto handle_unusual;
         continue;
+      // uint32 accent_color = 17;
+      case 17:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<uint8_t>(tag) == 136)) {
+          _impl_.accent_color_ = ::PROTOBUF_NAMESPACE_ID::internal::ReadVarint32(&ptr);
+          CHK_(ptr);
+        } else
+          goto handle_unusual;
+        continue;
       default:
         goto handle_unusual;
     }  // switch
@@ -13216,6 +13252,12 @@ uint8_t* ManagerSettings::_InternalSerialize(
         16, this->_internal_update_repository(), target);
   }
 
+  // uint32 accent_color = 17;
+  if (this->_internal_accent_color() != 0) {
+    target = stream->EnsureSpace(target);
+    target = ::_pbi::WireFormatLite::WriteUInt32ToArray(17, this->_internal_accent_color(), target);
+  }
+
   if (PROTOBUF_PREDICT_FALSE(_internal_metadata_.have_unknown_fields())) {
     target = stream->WriteRaw(_internal_metadata_.unknown_fields<std::string>(::PROTOBUF_NAMESPACE_ID::internal::GetEmptyString).data(),
         static_cast<int>(_internal_metadata_.unknown_fields<std::string>(::PROTOBUF_NAMESPACE_ID::internal::GetEmptyString).size()), target);
@@ -13322,6 +13364,13 @@ size_t ManagerSettings::ByteSizeLong() const {
     total_size += ::_pbi::WireFormatLite::Int32SizePlusOne(this->_internal_update_channel());
   }
 
+  // uint32 accent_color = 17;
+  if (this->_internal_accent_color() != 0) {
+    total_size += 2 +
+      ::_pbi::WireFormatLite::UInt32Size(
+        this->_internal_accent_color());
+  }
+
   if (PROTOBUF_PREDICT_FALSE(_internal_metadata_.have_unknown_fields())) {
     total_size += _internal_metadata_.unknown_fields<std::string>(::PROTOBUF_NAMESPACE_ID::internal::GetEmptyString).size();
   }
@@ -13397,6 +13446,9 @@ void ManagerSettings::MergeFrom(const ManagerSettings& from) {
   if (from._internal_update_channel() != 0) {
     _this->_internal_set_update_channel(from._internal_update_channel());
   }
+  if (from._internal_accent_color() != 0) {
+    _this->_internal_set_accent_color(from._internal_accent_color());
+  }
   _this->_internal_metadata_.MergeFrom<std::string>(from._internal_metadata_);
 }
 
@@ -13421,8 +13473,8 @@ void ManagerSettings::InternalSwap(ManagerSettings* other) {
       &other->_impl_.update_repository_, rhs_arena
   );
   ::PROTOBUF_NAMESPACE_ID::internal::memswap<
-      PROTOBUF_FIELD_OFFSET(ManagerSettings, _impl_.update_channel_)
-      + sizeof(ManagerSettings::_impl_.update_channel_)
+      PROTOBUF_FIELD_OFFSET(ManagerSettings, _impl_.accent_color_)
+      + sizeof(ManagerSettings::_impl_.accent_color_)
       - PROTOBUF_FIELD_OFFSET(ManagerSettings, _impl_.export_config_)>(
           reinterpret_cast<char*>(&_impl_.export_config_),
           reinterpret_cast<char*>(&other->_impl_.export_config_));

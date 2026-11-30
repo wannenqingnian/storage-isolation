@@ -1359,7 +1359,7 @@ void EmitFuseOperation(const char* op, const char* raw_path, const char* raw_tar
     }
     const int32_t uid = g_fuse_monitor_ctx.uid;
     const int32_t pid = g_fuse_monitor_ctx.pid;
-    if (uid < 1000 || uid == static_cast<int32_t>(getuid())) return;
+    if (uid < 0 || uid == static_cast<int32_t>(getuid())) return;
     if (!FuseMonitorEnabled()) return;
 
     std::string path;
