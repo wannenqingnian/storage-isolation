@@ -1,16 +1,20 @@
 package com.yg.storageisolation.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -34,6 +38,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -91,36 +96,58 @@ internal fun DirectoryPicker(
             loading = false
         }
     }
+    val glass = LocalGlassStyle.current
     Dialog(
         onDismissRequest = { done(null) },
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
-                Surface(color = MaterialTheme.colorScheme.surface) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        IconButton(onClick = { done(null) }) { Glyph("close", "取消") }
-                        AppText(
-                            title ?: if (app == null) "选择文件夹" else "${app.name}的文件夹",
-                            Modifier.weight(1f),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Button(
-                            onClick = { done(if (initialSelection != null) selected.sorted() else listOf(relative)) },
-                            enabled = (initialSelection != null || relative.isNotEmpty()) && !loading && error.isEmpty() && !state.busy,
-                            shape = RoundedCornerShape(999.dp),
-                            modifier = Modifier.padding(end = 6.dp),
-                        ) { AppText(if (state.busy) "保存中" else "确定") }
+        SyncSystemBarsEffect(dark = glass.dark)
+        Box(Modifier.fillMaxSize()) {
+            LiquidGlassBackdrop()
+            Surface(
+                Modifier.fillMaxSize(),
+                color = if (glass.enabled) Color.Transparent else MaterialTheme.colorScheme.background,
+            ) {
+                Column(Modifier.fillMaxSize()) {
+                    val topBarModifier = if (glass.enabled) {
+                        Modifier.fillMaxWidth().background(glassTopBarBrush())
+                    } else {
+                        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)
                     }
-                }
-                HorizontalDivider(color = LocalStatusPalette.current.cardBorder)
+                    Box(topBarModifier) {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .statusBarsPadding()
+                                .heightIn(min = 64.dp)
+                                .padding(horizontal = 8.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            IconButton(onClick = { done(null) }) { Glyph("close", "取消") }
+                            AppText(
+                                title ?: if (app == null) "选择文件夹" else "${app.name}的文件夹",
+                                Modifier.weight(1f),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Button(
+                                onClick = { done(if (initialSelection != null) selected.sorted() else listOf(relative)) },
+                                enabled = (initialSelection != null || relative.isNotEmpty()) && !loading && error.isEmpty() && !state.busy,
+                                shape = RoundedCornerShape(999.dp),
+                                modifier = Modifier.padding(end = 6.dp),
+                            ) { AppText(if (state.busy) "保存中" else "确定") }
+                        }
+                    }
+                    HorizontalDivider(
+                        color = if (glass.enabled) {
+                            Color.White.copy(alpha = if (glass.dark) 0.14f else 0.55f)
+                        } else {
+                            LocalStatusPalette.current.cardBorder.copy(alpha = 0.7f)
+                        },
+                    )
                 Row(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -241,9 +268,27 @@ internal fun DirectoryPicker(
                         item { TextButton(onClick = { offset = files.entriesCount }, enabled = !loading) { AppText("加载更多") } }
                     }
                 }
-                HorizontalDivider(color = LocalStatusPalette.current.cardBorder)
-                Surface(color = MaterialTheme.colorScheme.surface) {
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                HorizontalDivider(
+                    color = if (glass.enabled) {
+                        Color.White.copy(alpha = if (glass.dark) 0.14f else 0.55f)
+                    } else {
+                        LocalStatusPalette.current.cardBorder.copy(alpha = 0.7f)
+                    },
+                )
+                val bottomBarModifier = if (glass.enabled) {
+                    Modifier.fillMaxWidth().background(glassTopBarBrush())
+                } else {
+                    Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)
+                }
+                Box(bottomBarModifier) {
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .imePadding()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
                         AppText(
                             if (initialSelection != null) "已选 ${selected.size} 个文件夹 · 点名称勾选，点箭头进入"
                             else relative.ifEmpty { "请选择文件夹" },
@@ -257,6 +302,7 @@ internal fun DirectoryPicker(
                     }
                 }
             }
+        }
         }
     }
 }

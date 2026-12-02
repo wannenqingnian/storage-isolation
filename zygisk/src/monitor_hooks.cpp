@@ -5,17 +5,23 @@
 #include "core/monitor.h"
 #include "core/policy.h"
 #include <android/log.h>
+#include <dirent.h>
+#include <dlfcn.h>
 #include <jni.h>
 #include <sys/file.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
+#include <sys/sysmacros.h>
 #include <unistd.h>
 #include <fcntl.h>
 #include <cerrno>
+#include <cstdarg>
 #include <cstring>
 #include <cstdio>
 #include <ctime>
+#include <set>
 #include <string>
+#include <utility>
 
 namespace yg {
 namespace {
@@ -339,22 +345,21 @@ void EnsureParentDirs(const std::string& full_path) {
     size_t pos = cached_public_root_len + 1;
     while ((pos = full_path.find('/', pos)) != std::string::npos) {
         const std::string prefix = full_path.substr(0, pos);
-        mkdir(prefix.c_str(), 0770);
+        syscall(SYS_mkdirat, AT_FDCWD, prefix.c_str(), 0770);
         ++pos;
     }
 }
 
-bool ResolveHiddenRedirectJString(JNIEnv* env, jstring jpath, HiddenPathOp op,
+bool ResolveHiddenRedirectCString(int dirfd, const char* raw, HiddenPathOp op,
                                   bool is_open_create, std::string* redirected_out) {
-    if (!redirect_hidden_dirs || jpath == nullptr || redirected_out == nullptr) return false;
-    const char* raw = env->GetStringUTFChars(jpath, nullptr);
-    if (raw == nullptr) return false;
+    if (!redirect_hidden_dirs || raw == nullptr || *raw == '\0' || redirected_out == nullptr) {
+        return false;
+    }
     char resolved[4096];
     size_t resolved_len = 0;
-    const bool ok = ResolveStoragePath(AT_FDCWD, raw, resolved, sizeof(resolved), &resolved_len);
-    env->ReleaseStringUTFChars(jpath, raw);
-    if (!ok) return false;
-
+    if (!ResolveStoragePath(dirfd, raw, resolved, sizeof(resolved), &resolved_len)) {
+        return false;
+    }
     auto decision = EvaluateHiddenDirRedirect(
         app_policy,
         std::string_view(cached_public_root, cached_public_root_len),
@@ -364,10 +369,396 @@ bool ResolveHiddenRedirectJString(JNIEnv* env, jstring jpath, HiddenPathOp op,
     if (decision.only_if_redirected_exists) {
         if (is_open_create) return false;
         struct stat st{};
-        if (lstat(decision.target_path.c_str(), &st) != 0) return false;
+        if (::lstat(decision.target_path.c_str(), &st) != 0) return false;
     }
     *redirected_out = std::move(decision.target_path);
     return true;
+}
+
+bool ResolveHiddenRedirectJString(JNIEnv* env, jstring jpath, HiddenPathOp op,
+                                  bool is_open_create, std::string* redirected_out) {
+    if (!redirect_hidden_dirs || jpath == nullptr || redirected_out == nullptr) return false;
+    const char* raw = env->GetStringUTFChars(jpath, nullptr);
+    if (raw == nullptr) return false;
+    const bool ok = ResolveHiddenRedirectCString(AT_FDCWD, raw, op, is_open_create, redirected_out);
+    env->ReleaseStringUTFChars(jpath, raw);
+    return ok;
+}
+
+bool CopyFileAndUnlink(const std::string& src, const std::string& dst);
+
+bool IsRedirectedDirectory(const std::string& path) {
+    struct stat st{};
+    return ::lstat(path.c_str(), &st) == 0 && S_ISDIR(st.st_mode);
+}
+
+int HookPltOpen(const char* path, int flags, ...) {
+    mode_t mode = 0;
+    if ((flags & O_CREAT) != 0 || (flags & O_TMPFILE) == O_TMPFILE) {
+        va_list args;
+        va_start(args, flags);
+        mode = static_cast<mode_t>(va_arg(args, int));
+        va_end(args);
+    }
+    if (inside || !redirect_hidden_dirs || path == nullptr) {
+        return ::open(path, flags, mode);
+    }
+    Call call;
+    std::string redirected;
+    if (ResolveHiddenRedirectCString(AT_FDCWD, path, HiddenPathOp::kGeneral,
+                                     (flags & O_CREAT) != 0, &redirected)) {
+        if ((flags & O_CREAT) != 0) EnsureParentDirs(redirected);
+        return ::open(redirected.c_str(), flags, mode);
+    }
+    return ::open(path, flags, mode);
+}
+
+int HookPltOpen2(const char* path, int flags) {
+    return HookPltOpen(path, flags, 0);
+}
+
+int HookPltOpenAt(int dirfd, const char* path, int flags, ...) {
+    mode_t mode = 0;
+    if ((flags & O_CREAT) != 0 || (flags & O_TMPFILE) == O_TMPFILE) {
+        va_list args;
+        va_start(args, flags);
+        mode = static_cast<mode_t>(va_arg(args, int));
+        va_end(args);
+    }
+    if (inside || !redirect_hidden_dirs || path == nullptr) {
+        return ::openat(dirfd, path, flags, mode);
+    }
+    Call call;
+    std::string redirected;
+    if (ResolveHiddenRedirectCString(dirfd, path, HiddenPathOp::kGeneral,
+                                     (flags & O_CREAT) != 0, &redirected)) {
+        if ((flags & O_CREAT) != 0) EnsureParentDirs(redirected);
+        return ::openat(AT_FDCWD, redirected.c_str(), flags, mode);
+    }
+    return ::openat(dirfd, path, flags, mode);
+}
+
+int HookPltOpenAt2(int dirfd, const char* path, int flags) {
+    return HookPltOpenAt(dirfd, path, flags, 0);
+}
+
+int HookPltMkdir(const char* path, mode_t mode) {
+    if (inside || !redirect_hidden_dirs || path == nullptr) {
+        return ::mkdir(path, mode);
+    }
+    Call call;
+    std::string redirected;
+    if (ResolveHiddenRedirectCString(AT_FDCWD, path, HiddenPathOp::kMkdir, false, &redirected)) {
+        EnsureParentDirs(redirected);
+        return ::mkdir(redirected.c_str(), mode);
+    }
+    return ::mkdir(path, mode);
+}
+
+int HookPltMkdirAt(int dirfd, const char* path, mode_t mode) {
+    if (inside || !redirect_hidden_dirs || path == nullptr) {
+        return ::mkdirat(dirfd, path, mode);
+    }
+    Call call;
+    std::string redirected;
+    if (ResolveHiddenRedirectCString(dirfd, path, HiddenPathOp::kMkdir, false, &redirected)) {
+        EnsureParentDirs(redirected);
+        return ::mkdirat(AT_FDCWD, redirected.c_str(), mode);
+    }
+    return ::mkdirat(dirfd, path, mode);
+}
+
+int HookPltUnlink(const char* path) {
+    if (inside || !redirect_hidden_dirs || path == nullptr) {
+        return ::unlink(path);
+    }
+    Call call;
+    std::string redirected;
+    if (ResolveHiddenRedirectCString(AT_FDCWD, path, HiddenPathOp::kGeneral, false, &redirected)) {
+        return ::unlink(redirected.c_str());
+    }
+    return ::unlink(path);
+}
+
+int HookPltUnlinkAt(int dirfd, const char* path, int flags) {
+    if (inside || !redirect_hidden_dirs || path == nullptr) {
+        return ::unlinkat(dirfd, path, flags);
+    }
+    Call call;
+    std::string redirected;
+    if (ResolveHiddenRedirectCString(dirfd, path, HiddenPathOp::kGeneral, false, &redirected)) {
+        return ::unlinkat(AT_FDCWD, redirected.c_str(), flags);
+    }
+    return ::unlinkat(dirfd, path, flags);
+}
+
+int HookPltRmdir(const char* path) {
+    if (inside || !redirect_hidden_dirs || path == nullptr) {
+        return ::rmdir(path);
+    }
+    Call call;
+    std::string redirected;
+    if (ResolveHiddenRedirectCString(AT_FDCWD, path, HiddenPathOp::kGeneral, false, &redirected)) {
+        return ::rmdir(redirected.c_str());
+    }
+    return ::rmdir(path);
+}
+
+int HookPltRemove(const char* path) {
+    if (inside || !redirect_hidden_dirs || path == nullptr) {
+        return ::remove(path);
+    }
+    Call call;
+    std::string redirected;
+    if (ResolveHiddenRedirectCString(AT_FDCWD, path, HiddenPathOp::kGeneral, false, &redirected)) {
+        return ::remove(redirected.c_str());
+    }
+    return ::remove(path);
+}
+
+int HookPltRenameAtCommon(int olddirfd, const char* oldpath, int newdirfd, const char* newpath,
+                          unsigned int flags, bool use_renameat2) {
+    if (inside || !redirect_hidden_dirs || oldpath == nullptr || newpath == nullptr) {
+        return use_renameat2
+            ? static_cast<int>(syscall(SYS_renameat2, olddirfd, oldpath, newdirfd, newpath, flags))
+            : ::renameat(olddirfd, oldpath, newdirfd, newpath);
+    }
+    Call call;
+    std::string old_redirected;
+    std::string new_redirected;
+    const bool old_changed = ResolveHiddenRedirectCString(
+        olddirfd, oldpath, HiddenPathOp::kGeneral, false, &old_redirected);
+    const HiddenPathOp new_op =
+        (old_changed && IsRedirectedDirectory(old_redirected))
+            ? HiddenPathOp::kMkdir
+            : HiddenPathOp::kGeneral;
+    const bool new_changed = ResolveHiddenRedirectCString(
+        newdirfd, newpath, new_op, false, &new_redirected);
+    if (!old_changed && !new_changed) {
+        return use_renameat2
+            ? static_cast<int>(syscall(SYS_renameat2, olddirfd, oldpath, newdirfd, newpath, flags))
+            : ::renameat(olddirfd, oldpath, newdirfd, newpath);
+    }
+    if (new_changed) EnsureParentDirs(new_redirected);
+    const int eff_old_fd = old_changed ? AT_FDCWD : olddirfd;
+    const char* eff_old = old_changed ? old_redirected.c_str() : oldpath;
+    const int eff_new_fd = new_changed ? AT_FDCWD : newdirfd;
+    const char* eff_new = new_changed ? new_redirected.c_str() : newpath;
+    const int rc = use_renameat2
+        ? static_cast<int>(syscall(SYS_renameat2, eff_old_fd, eff_old, eff_new_fd, eff_new, flags))
+        : ::renameat(eff_old_fd, eff_old, eff_new_fd, eff_new);
+    if (rc != 0 && errno == EXDEV && flags == 0 && (old_changed != new_changed)) {
+        const int saved_errno = errno;
+        char src_buf[4096];
+        char dst_buf[4096];
+        std::string src_str = old_changed ? old_redirected : std::string();
+        std::string dst_str = new_changed ? new_redirected : std::string();
+        if (src_str.empty() && ResolveStoragePath(olddirfd, oldpath, src_buf, sizeof(src_buf), nullptr)) {
+            src_str = src_buf;
+        }
+        if (dst_str.empty() && ResolveStoragePath(newdirfd, newpath, dst_buf, sizeof(dst_buf), nullptr)) {
+            dst_str = dst_buf;
+        }
+        if (!src_str.empty() && !dst_str.empty() && CopyFileAndUnlink(src_str, dst_str)) {
+            return 0;
+        }
+        errno = saved_errno;
+    }
+    return rc;
+}
+
+int HookPltRename(const char* oldpath, const char* newpath) {
+    return HookPltRenameAtCommon(AT_FDCWD, oldpath, AT_FDCWD, newpath, 0, false);
+}
+
+int HookPltRenameAt(int olddirfd, const char* oldpath, int newdirfd, const char* newpath) {
+    return HookPltRenameAtCommon(olddirfd, oldpath, newdirfd, newpath, 0, false);
+}
+
+int HookPltRenameAt2(int olddirfd, const char* oldpath, int newdirfd, const char* newpath,
+                     unsigned int flags) {
+    return HookPltRenameAtCommon(olddirfd, oldpath, newdirfd, newpath, flags, true);
+}
+
+int HookPltStat(const char* path, struct stat* st) {
+    if (inside || !redirect_hidden_dirs || path == nullptr) {
+        return ::stat(path, st);
+    }
+    Call call;
+    std::string redirected;
+    if (ResolveHiddenRedirectCString(AT_FDCWD, path, HiddenPathOp::kGeneral, false, &redirected)) {
+        return ::stat(redirected.c_str(), st);
+    }
+    return ::stat(path, st);
+}
+
+int HookPltLstat(const char* path, struct stat* st) {
+    if (inside || !redirect_hidden_dirs || path == nullptr) {
+        return ::lstat(path, st);
+    }
+    Call call;
+    std::string redirected;
+    if (ResolveHiddenRedirectCString(AT_FDCWD, path, HiddenPathOp::kGeneral, false, &redirected)) {
+        return ::lstat(redirected.c_str(), st);
+    }
+    return ::lstat(path, st);
+}
+
+int HookPltFstatAt(int dirfd, const char* path, struct stat* st, int flags) {
+    if (inside || !redirect_hidden_dirs || path == nullptr) {
+        return ::fstatat(dirfd, path, st, flags);
+    }
+    Call call;
+    std::string redirected;
+    if (ResolveHiddenRedirectCString(dirfd, path, HiddenPathOp::kGeneral, false, &redirected)) {
+        return ::fstatat(AT_FDCWD, redirected.c_str(), st, flags);
+    }
+    return ::fstatat(dirfd, path, st, flags);
+}
+
+int HookPltAccess(const char* path, int mode) {
+    if (inside || !redirect_hidden_dirs || path == nullptr) {
+        return ::access(path, mode);
+    }
+    Call call;
+    std::string redirected;
+    if (ResolveHiddenRedirectCString(AT_FDCWD, path, HiddenPathOp::kGeneral, false, &redirected)) {
+        return ::access(redirected.c_str(), mode);
+    }
+    return ::access(path, mode);
+}
+
+int HookPltFaccessAt(int dirfd, const char* path, int mode, int flags) {
+    if (inside || !redirect_hidden_dirs || path == nullptr) {
+        return ::faccessat(dirfd, path, mode, flags);
+    }
+    Call call;
+    std::string redirected;
+    if (ResolveHiddenRedirectCString(dirfd, path, HiddenPathOp::kGeneral, false, &redirected)) {
+        return ::faccessat(AT_FDCWD, redirected.c_str(), mode, flags);
+    }
+    return ::faccessat(dirfd, path, mode, flags);
+}
+
+DIR* HookPltOpendir(const char* path) {
+    if (inside || !redirect_hidden_dirs || path == nullptr) {
+        return ::opendir(path);
+    }
+    Call call;
+    std::string redirected;
+    if (ResolveHiddenRedirectCString(AT_FDCWD, path, HiddenPathOp::kGeneral, false, &redirected)) {
+        return ::opendir(redirected.c_str());
+    }
+    return ::opendir(path);
+}
+
+bool ShouldSkipPltLibrary(const char* path) {
+    if (path == nullptr || path[0] != '/') return true;
+    const char* base = strrchr(path, '/');
+    base = base != nullptr ? base + 1 : path;
+    if (strstr(base, ".so") == nullptr) return true;
+    static constexpr const char* kSkipNames[] = {
+        "libc.so", "libdl.so", "libm.so", "liblog.so", "libz.so",
+        "libdl_android.so", "linker", "linker64",
+    };
+    for (const char* skip : kSkipNames) {
+        if (strcmp(base, skip) == 0) return true;
+    }
+    return false;
+}
+
+int InstallHiddenRedirectPltHooks(zygisk::Api* api) {
+    if (api == nullptr) return 0;
+    dev_t self_dev = 0;
+    ino_t self_ino = 0;
+    Dl_info self_info{};
+    if (dladdr(reinterpret_cast<void*>(&InstallHiddenRedirectPltHooks), &self_info) != 0 &&
+        self_info.dli_fname != nullptr) {
+        struct stat self_st{};
+        if (::stat(self_info.dli_fname, &self_st) == 0) {
+            self_dev = self_st.st_dev;
+            self_ino = self_st.st_ino;
+        }
+    }
+
+    FILE* fp = fopen("/proc/self/maps", "r");
+    if (fp == nullptr) return 0;
+    std::set<std::pair<dev_t, ino_t>> targets;
+    char line[1024];
+    while (fgets(line, sizeof(line), fp) != nullptr) {
+        unsigned long start = 0;
+        unsigned long end = 0;
+        unsigned long offset = 0;
+        unsigned int major_num = 0;
+        unsigned int minor_num = 0;
+        unsigned long long inode = 0;
+        char perms[8]{};
+        int path_offset = 0;
+        if (sscanf(line, "%lx-%lx %7s %lx %x:%x %llu %n",
+                   &start, &end, perms, &offset, &major_num, &minor_num, &inode,
+                   &path_offset) < 7) {
+            continue;
+        }
+        if (inode == 0 || path_offset <= 0) continue;
+        const char* path = line + path_offset;
+        while (*path == ' ' || *path == '\t') ++path;
+        char clean_path[512];
+        size_t len = strcspn(path, "\r\n");
+        if (len == 0 || len >= sizeof(clean_path)) continue;
+        memcpy(clean_path, path, len);
+        clean_path[len] = '\0';
+        if (ShouldSkipPltLibrary(clean_path)) continue;
+        const dev_t dev = makedev(major_num, minor_num);
+        const ino_t ino = static_cast<ino_t>(inode);
+        if (self_ino != 0 && dev == self_dev && ino == self_ino) continue;
+        targets.emplace(dev, ino);
+    }
+    fclose(fp);
+
+    if (targets.empty()) return 0;
+    struct PltEntry {
+        const char* symbol;
+        void* fn;
+    };
+    const PltEntry entries[] = {
+        {"open", reinterpret_cast<void*>(HookPltOpen)},
+        {"open64", reinterpret_cast<void*>(HookPltOpen)},
+        {"__open_2", reinterpret_cast<void*>(HookPltOpen2)},
+        {"openat", reinterpret_cast<void*>(HookPltOpenAt)},
+        {"openat64", reinterpret_cast<void*>(HookPltOpenAt)},
+        {"__openat_2", reinterpret_cast<void*>(HookPltOpenAt2)},
+        {"mkdir", reinterpret_cast<void*>(HookPltMkdir)},
+        {"mkdirat", reinterpret_cast<void*>(HookPltMkdirAt)},
+        {"unlink", reinterpret_cast<void*>(HookPltUnlink)},
+        {"unlinkat", reinterpret_cast<void*>(HookPltUnlinkAt)},
+        {"rmdir", reinterpret_cast<void*>(HookPltRmdir)},
+        {"remove", reinterpret_cast<void*>(HookPltRemove)},
+        {"rename", reinterpret_cast<void*>(HookPltRename)},
+        {"renameat", reinterpret_cast<void*>(HookPltRenameAt)},
+        {"renameat2", reinterpret_cast<void*>(HookPltRenameAt2)},
+        {"stat", reinterpret_cast<void*>(HookPltStat)},
+        {"stat64", reinterpret_cast<void*>(HookPltStat)},
+        {"lstat", reinterpret_cast<void*>(HookPltLstat)},
+        {"lstat64", reinterpret_cast<void*>(HookPltLstat)},
+        {"fstatat", reinterpret_cast<void*>(HookPltFstatAt)},
+        {"fstatat64", reinterpret_cast<void*>(HookPltFstatAt)},
+        {"access", reinterpret_cast<void*>(HookPltAccess)},
+        {"faccessat", reinterpret_cast<void*>(HookPltFaccessAt)},
+        {"opendir", reinterpret_cast<void*>(HookPltOpendir)},
+    };
+    static void* ignored_orig = nullptr;
+    for (const auto& [dev, ino] : targets) {
+        for (const auto& entry : entries) {
+            api->pltHookRegister(dev, ino, entry.symbol, entry.fn, &ignored_orig);
+        }
+    }
+    if (!api->pltHookCommit()) {
+        __android_log_print(ANDROID_LOG_WARN, "YGMonitor",
+                            "pid=%d pltHookCommit failed for %zu libraries",
+                            getpid(), targets.size());
+        return 0;
+    }
+    return static_cast<int>(targets.size());
 }
 
 bool CopyFileAndUnlink(const std::string& src, const std::string& dst) {
@@ -520,8 +911,12 @@ void HookLinuxRename(JNIEnv* env, jobject thiz, jstring old_path, jstring new_pa
     std::string new_redirected;
     const bool old_changed = ResolveHiddenRedirectJString(
         env, old_path, HiddenPathOp::kGeneral, false, &old_redirected);
+    const HiddenPathOp new_op =
+        (old_changed && IsRedirectedDirectory(old_redirected))
+            ? HiddenPathOp::kMkdir
+            : HiddenPathOp::kGeneral;
     const bool new_changed = ResolveHiddenRedirectJString(
-        env, new_path, HiddenPathOp::kGeneral, false, &new_redirected);
+        env, new_path, new_op, false, &new_redirected);
     jstring effective_old = old_path;
     jstring effective_new = new_path;
     jstring owned_old = nullptr;
@@ -641,8 +1036,7 @@ bool InstallMonitorHooks(zygisk::Api* api, JNIEnv* env, const char* app_data, in
     cached_isolation_dir = isolated
         ? core::IsolationDirFor("/data/adb/storage-isolation", app_policy)
         : std::string();
-    if (capture) {
-        if (app_data == nullptr || *app_data == '\0') return false;
+    if (capture && app_data != nullptr && *app_data != '\0') {
         const std::string cache = std::string(app_data) + "/cache";
         syscall(SYS_mkdirat, AT_FDCWD, cache.c_str(), 0700);
         const auto name = cache + "/yg-monitor-" + std::to_string(getpid()) + ".bin";
@@ -654,8 +1048,10 @@ bool InstallMonitorHooks(zygisk::Api* api, JNIEnv* env, const char* app_data, in
         if (queue_fd < 0 || fstat(queue_fd, &st) < 0 || !S_ISREG(st.st_mode) || st.st_uid != getuid()) {
             if (queue_fd >= 0) close(queue_fd);
             queue_fd = -1;
-            return false;
         }
+    }
+    if (queue_fd < 0 && !redirect_hidden_dirs && !has_published_dirs) {
+        return false;
     }
     if (errno_exception_class == nullptr) {
         jclass local = env->FindClass("android/system/ErrnoException");
@@ -687,6 +1083,7 @@ bool InstallMonitorHooks(zygisk::Api* api, JNIEnv* env, const char* app_data, in
                  (orig_linux_remove != nullptr ? 1 : 0) +
                  (orig_linux_rename != nullptr ? 1 : 0);
     int total = 4;
+    int plt_libs = 0;
     if (redirect_hidden_dirs) {
         JNINativeMethod stat_methods[] = {
             {const_cast<char*>("access"), const_cast<char*>("(Ljava/lang/String;I)Z"),
@@ -705,11 +1102,12 @@ bool InstallMonitorHooks(zygisk::Api* api, JNIEnv* env, const char* app_data, in
                   (orig_linux_stat != nullptr ? 1 : 0) +
                   (orig_linux_lstat != nullptr ? 1 : 0);
         total += 3;
+        plt_libs = InstallHiddenRedirectPltHooks(api);
     }
     __android_log_print(ANDROID_LOG_INFO, "YGMonitor",
-                        "pid=%d mode=jni hooked=%d/%d hidden_redirect=%d",
-                        getpid(), hooked, total, redirect_hidden_dirs ? 1 : 0);
-    return hooked > 0;
+                        "pid=%d mode=jni+plt hooked=%d/%d plt_libs=%d hidden_redirect=%d",
+                        getpid(), hooked, total, plt_libs, redirect_hidden_dirs ? 1 : 0);
+    return hooked > 0 || plt_libs > 0;
 }
 
 void RecordProviderOperation(const char* operation, const char* uri, const char* target,

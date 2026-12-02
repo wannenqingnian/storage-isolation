@@ -6,6 +6,7 @@ import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -26,7 +27,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -668,22 +670,26 @@ private fun MonitorFilterDialog(state: ManagerState, initial: MonitorReadRequest
         onDismissRequest = close,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
+        SyncSystemBarsEffect(dark = glass.dark)
         Box(Modifier.fillMaxSize()) {
             LiquidGlassBackdrop()
             Surface(
                 Modifier.fillMaxSize(),
                 color = if (glass.enabled) Color.Transparent else MaterialTheme.colorScheme.background,
             ) {
-                Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
-                    Surface(
-                        color = when {
-                            glass.enabled && glass.dark -> Color(0x9912242A)
-                            glass.enabled -> Color(0x99FFFFFF)
-                            else -> MaterialTheme.colorScheme.surface
-                        },
-                    ) {
+                Column(Modifier.fillMaxSize()) {
+                    val topBarModifier = if (glass.enabled) {
+                        Modifier.fillMaxWidth().background(glassTopBarBrush())
+                    } else {
+                        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)
+                    }
+                    Box(topBarModifier) {
                         Row(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .statusBarsPadding()
+                                .heightIn(min = 64.dp)
+                                .padding(horizontal = 8.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
@@ -717,9 +723,15 @@ private fun MonitorFilterDialog(state: ManagerState, initial: MonitorReadRequest
                             ) { AppText("应用") }
                         }
                     }
-                    HorizontalDivider(color = LocalStatusPalette.current.cardBorder)
+                    HorizontalDivider(
+                        color = if (glass.enabled) {
+                            Color.White.copy(alpha = if (glass.dark) 0.14f else 0.55f)
+                        } else {
+                            LocalStatusPalette.current.cardBorder.copy(alpha = 0.7f)
+                        },
+                    )
                     LazyColumn(
-                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        modifier = Modifier.weight(1f).fillMaxWidth().navigationBarsPadding().imePadding(),
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {

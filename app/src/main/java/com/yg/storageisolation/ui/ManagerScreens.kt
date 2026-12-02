@@ -196,50 +196,62 @@ fun ManagerScreens(state: ManagerState) {
         Scaffold(
             containerColor = if (glass.enabled) Color.Transparent else MaterialTheme.colorScheme.background,
             topBar = {
-                TopAppBar(
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = if (glass.enabled) Color.Transparent else MaterialTheme.colorScheme.background,
-                        titleContentColor = MaterialTheme.colorScheme.onBackground,
-                    ),
-                    title = {
-                        Column {
-                            AppText(
-                                title,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            if (page == "detail" && app != null) {
+                Column(
+                    modifier = if (glass.enabled) {
+                        Modifier.fillMaxWidth().background(glassTopBarBrush())
+                    } else {
+                        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)
+                    },
+                ) {
+                    TopAppBar(
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = Color.Transparent,
+                            titleContentColor = MaterialTheme.colorScheme.onSurface,
+                        ),
+                        title = {
+                            Column {
                                 AppText(
-                                    app.packageName,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    title,
+                                    fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
+                                if (page == "detail" && app != null) {
+                                    AppText(
+                                        app.packageName,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
-                        }
-                    },
-                    navigationIcon = {
-                        if (secondary) IconButton(onClick = { back() }) { Glyph("back", "返回") }
-                    },
-                    actions = {
-                        if (page != "monitor") {
-                            IconButton(onClick = { state.refresh() }, enabled = state.connected && !state.busy) {
-                                Glyph("refresh", "刷新状态")
+                        },
+                        navigationIcon = {
+                            if (secondary) IconButton(onClick = { back() }) { Glyph("back", "返回") }
+                        },
+                        actions = {
+                            if (page != "monitor") {
+                                IconButton(onClick = { state.refresh() }, enabled = state.connected && !state.busy) {
+                                    Glyph("refresh", "刷新状态")
+                                }
                             }
-                        }
-                    },
-                )
+                        },
+                    )
+                    HorizontalDivider(
+                        color = if (glass.enabled) {
+                            Color.White.copy(alpha = if (glass.dark) 0.14f else 0.55f)
+                        } else {
+                            LocalStatusPalette.current.cardBorder.copy(alpha = 0.65f)
+                        },
+                    )
+                }
             },
             bottomBar = {
                 if (!secondary) {
                     if (glass.enabled) {
                         val dockShape = RoundedCornerShape(28.dp)
-                        val dockBrush = Brush.verticalGradient(
-                            if (glass.dark) listOf(Color(0xBD182F38), Color(0xA6102026))
-                            else listOf(Color(0xD9FFFFFF), Color(0xB8F5FBFC)),
-                        )
+                        val dockBrush = glassDockBrush()
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()

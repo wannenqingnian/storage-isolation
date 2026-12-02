@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package com.yg.storageisolation.ui
 
+import android.app.Activity
+import android.content.ContextWrapper
 import android.os.Build
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -38,6 +40,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.staticCompositionLocalOf
 import kotlin.math.abs
 import kotlin.math.max
@@ -51,12 +54,15 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
 
 @Immutable
 internal data class GlassStyle(
@@ -432,12 +438,64 @@ internal fun StorageIsolationTheme(
         dark -> DarkStatusPalette
         else -> LightStatusPalette
     }
+    SyncSystemBarsEffect(dark = dark)
     CompositionLocalProvider(
         LocalStatusPalette provides statusPalette,
         LocalGlassStyle provides GlassStyle(enabled = liquidGlass, dark = dark),
     ) {
         MaterialTheme(colorScheme = colors, content = content)
     }
+}
+
+@Composable
+internal fun SyncSystemBarsEffect(dark: Boolean) {
+    val view = LocalView.current
+    if (view.isInEditMode) return
+    SideEffect {
+        val window = (view.parent as? DialogWindowProvider)?.window
+            ?: generateSequence(view.context) { (it as? ContextWrapper)?.baseContext }
+                .filterIsInstance<Activity>()
+                .firstOrNull()
+                ?.window
+            ?: return@SideEffect
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        @Suppress("DEPRECATION")
+        window.statusBarColor = android.graphics.Color.TRANSPARENT
+        @Suppress("DEPRECATION")
+        window.navigationBarColor = android.graphics.Color.TRANSPARENT
+        if (Build.VERSION.SDK_INT >= 29) {
+            window.isNavigationBarContrastEnforced = false
+        }
+        val controller = WindowCompat.getInsetsController(window, view)
+        controller.isAppearanceLightStatusBars = !dark
+        controller.isAppearanceLightNavigationBars = !dark
+    }
+}
+
+@Composable
+internal fun glassTopBarBrush(): Brush {
+    val glass = LocalGlassStyle.current
+    val scheme = MaterialTheme.colorScheme
+    return Brush.verticalGradient(
+        if (glass.dark) {
+            listOf(scheme.surface.copy(alpha = 0.80f), scheme.surfaceContainer.copy(alpha = 0.56f))
+        } else {
+            listOf(Color.White.copy(alpha = 0.82f), scheme.surface.copy(alpha = 0.64f))
+        },
+    )
+}
+
+@Composable
+internal fun glassDockBrush(): Brush {
+    val glass = LocalGlassStyle.current
+    val scheme = MaterialTheme.colorScheme
+    return Brush.verticalGradient(
+        if (glass.dark) {
+            listOf(scheme.surfaceContainerHigh.copy(alpha = 0.82f), scheme.surface.copy(alpha = 0.72f))
+        } else {
+            listOf(Color.White.copy(alpha = 0.88f), scheme.surfaceContainer.copy(alpha = 0.74f))
+        },
+    )
 }
 
 @Composable
@@ -539,7 +597,8 @@ internal fun StatusPill(
         PillTone.NEUTRAL -> MaterialTheme.colorScheme.surfaceContainerHigh to MaterialTheme.colorScheme.onSurfaceVariant
     }
     val pillColor = if (glass.enabled && tone == PillTone.NEUTRAL) {
-        if (glass.dark) Color(0x7026404A) else Color(0x99FFFFFF)
+        if (glass.dark) MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.52f)
+        else Color.White.copy(alpha = 0.64f)
     } else bg
     val border = if (glass.enabled) {
         BorderStroke(0.85.dp, if (glass.dark) Color.White.copy(alpha = 0.20f) else Color.White.copy(alpha = 0.88f))
@@ -640,13 +699,26 @@ internal fun SectionCard(
         contentColor = MaterialTheme.colorScheme.onSurface,
     )
     val glassFill = if (glass.enabled) {
-        val highlighted = containerColor == MaterialTheme.colorScheme.surfaceContainerLow
+        val scheme = MaterialTheme.colorScheme
+        val highlighted = containerColor == scheme.surfaceContainerLow
         Brush.verticalGradient(
             colors = when {
-                glass.dark && highlighted -> listOf(Color(0x9E1C3840), Color(0x70102229))
-                glass.dark -> listOf(Color(0x8C192F38), Color(0x61112026))
-                highlighted -> listOf(Color(0xD9F4FCFA), Color(0xA6E8F5F8))
-                else -> listOf(Color(0xCCFFFFFF), Color(0x91FFFFFF))
+                glass.dark && highlighted -> listOf(
+                    scheme.primaryContainer.copy(alpha = 0.50f),
+                    scheme.surfaceContainer.copy(alpha = 0.44f),
+                )
+                glass.dark -> listOf(
+                    scheme.surfaceContainerHigh.copy(alpha = 0.58f),
+                    scheme.surface.copy(alpha = 0.42f),
+                )
+                highlighted -> listOf(
+                    scheme.primaryContainer.copy(alpha = 0.56f),
+                    Color.White.copy(alpha = 0.72f),
+                )
+                else -> listOf(
+                    Color.White.copy(alpha = 0.82f),
+                    scheme.surface.copy(alpha = 0.62f),
+                )
             },
         )
     } else null
