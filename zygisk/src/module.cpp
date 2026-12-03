@@ -348,6 +348,11 @@ public:
         const bool monitor_installed = monitor_install &&
             yg::InstallMonitorHooks(api_, env_, app_data_.c_str(), hello_.uid, hello_.starttime,
                                     result != 0, policy_, monitor_);
+        if (policy_.redirect_hidden_dirs()) {
+            __android_log_print(ANDROID_LOG_INFO, kTag,
+                                "pid=%d redirect_hidden_dirs=1 result=%d installed=%d",
+                                getpid(), result, monitor_installed ? 1 : 0);
+        }
         const bool provider_requested = selected_;
         // BinderProxy registers transactNative while the Android runtime
         // initializes. Installing after specialization replaces the live JNI

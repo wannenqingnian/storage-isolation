@@ -23,6 +23,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -47,64 +48,78 @@ internal fun EditorPage(
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
         SyncSystemBarsEffect(dark = glass.dark)
-        Box(Modifier.fillMaxSize()) {
-            LiquidGlassBackdrop()
-            Surface(
-                Modifier.fillMaxSize(),
-                color = if (glass.enabled) Color.Transparent else MaterialTheme.colorScheme.background,
-            ) {
-                Column(Modifier.fillMaxSize()) {
-                    val topBarModifier = if (glass.enabled) {
-                        Modifier.fillMaxWidth().background(glassTopBarBrush())
-                    } else {
-                        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)
-                    }
-                    Box(topBarModifier) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
+        val backdrop = rememberGlassBackdrop()
+        CompositionLocalProvider(LocalGlassBackdrop provides if (glass.enabled) backdrop else null) {
+            Box(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxSize().glassBackdropSource(backdrop, glass.enabled)) {
+                    LiquidGlassBackdrop()
+                    Surface(
+                        Modifier.fillMaxSize(),
+                        color = if (glass.enabled) Color.Transparent else MaterialTheme.colorScheme.background,
+                    ) {
+                        Column(
+                            Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
                                 .statusBarsPadding()
-                                .heightIn(min = 64.dp)
-                                .padding(horizontal = 8.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                .navigationBarsPadding()
+                                .imePadding()
+                                .padding(start = 16.dp, top = 80.dp, end = 16.dp, bottom = 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp),
+                            content = content,
+                        )
+                    }
+                }
+                val topBarModifier = if (glass.enabled) {
+                    Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .liquidGlassSurface(
+                            shape = RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp),
+                            blurRadius = 16.dp,
+                            refractionHeight = 14.dp,
+                            refractionAmount = 16.dp,
+                            chromaticAberration = true,
+                            tintAlpha = if (glass.dark) 0.24f else 0.30f,
+                            elevation = 8.dp,
+                        )
+                } else {
+                    Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.surface)
+                }
+                Column(topBarModifier) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .statusBarsPadding()
+                            .heightIn(min = 64.dp)
+                            .padding(horizontal = 8.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        IconButton(onClick = close) { Glyph("close", "取消") }
+                        AppText(
+                            title,
+                            Modifier.weight(1f),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Button(
+                            onClick = save,
+                            enabled = enabled,
+                            shape = RoundedCornerShape(999.dp),
+                            modifier = Modifier.padding(end = 6.dp),
                         ) {
-                            IconButton(onClick = close) { Glyph("close", "取消") }
-                            AppText(
-                                title,
-                                Modifier.weight(1f),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Button(
-                                onClick = save,
-                                enabled = enabled,
-                                shape = RoundedCornerShape(999.dp),
-                                modifier = Modifier.padding(end = 6.dp),
-                            ) {
-                                AppText(confirmLabel)
-                            }
+                            AppText(confirmLabel)
                         }
                     }
-                    HorizontalDivider(
-                        color = if (glass.enabled) {
-                            Color.White.copy(alpha = if (glass.dark) 0.14f else 0.55f)
-                        } else {
-                            LocalStatusPalette.current.cardBorder.copy(alpha = 0.7f)
-                        },
-                    )
-                    Column(
-                        Modifier
-                            .weight(1f)
-                            .verticalScroll(rememberScrollState())
-                            .navigationBarsPadding()
-                            .imePadding()
-                            .padding(horizontal = 16.dp, vertical = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
-                        content = content,
-                    )
+                    if (!glass.enabled) {
+                        HorizontalDivider(color = LocalStatusPalette.current.cardBorder.copy(alpha = 0.7f))
+                    }
                 }
             }
         }

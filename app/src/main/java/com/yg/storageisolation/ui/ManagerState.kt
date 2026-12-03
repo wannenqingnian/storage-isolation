@@ -1,25 +1,34 @@
 package com.yg.storageisolation.ui
 
+import android.content.ContentValues
 import android.content.Context
+import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.net.Uri
+import android.os.Environment
 import android.os.Process
+import android.provider.MediaStore
+import android.provider.Settings
+import android.text.format.Formatter
 import android.util.AtomicFile
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.core.content.FileProvider
 import androidx.core.graphics.drawable.toBitmap
 import com.yg.storageisolation.daemon.DaemonLauncher
 import com.yg.storageisolation.ipc.DaemonClient
 import java.io.File
 import java.io.IOException
+import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -155,6 +164,8 @@ class ManagerState(val context: Context, val client: DaemonClient, private val s
     var appIcons by mutableStateOf<Map<String, ImageBitmap>>(emptyMap())
         private set
     private var iconLoadJob: Job? = null
+    private var labelLoadJob: Job? = null
+    private var updateDownloadJob: Job? = null
         private set
     var otherUserApps by mutableStateOf<List<ManagedApp>>(emptyList())
         private set
@@ -253,9 +264,173 @@ class ManagerState(val context: Context, val client: DaemonClient, private val s
         private set
     var updateError by mutableStateOf("")
         private set
+    var updateDownloading by mutableStateOf(false)
+        private set
+    var updateDownloadProgress by mutableStateOf<Float?>(null)
+        private set
+    var updateDownloadText by mutableStateOf("")
+        private set
+    var updateDownloadError by mutableStateOf("")
+        private set
+    var updateDownloadedApk by mutableStateOf<File?>(null)
+        private set
 
     fun dismissUpdate() {
+        updateDownloadJob?.cancel()
+        updateDownloadJob = null
+        updateDownloading = false
+        updateDownloadProgress = null
+        updateDownloadText = ""
+        updateDownloadError = ""
+        updateDownloadedApk = null
         updateInfo = null
+    }
+
+    fun cancelUpdateDownload() {
+        updateDownloadJob?.cancel()
+        updateDownloadJob = null
+        updateDownloading = false
+        updateDownloadProgress = null
+        updateDownloadText = ""
+    }
+
+    fun downloadAndInstallUpdate(info: UpdateInfo) {
+        val asset = info.apkAsset ?: run {
+            updateDownloadError = "该版本未附带可直接下载的 APK 安装包，请打开发布页手动下载。"
+            return
+        }
+        if (updateDownloading) return
+        updateDownloadJob?.cancel()
+        updateDownloadJob = scope.launch {
+            updateDownloading = true
+            updateDownloadError = ""
+            updateDownloadProgress = 0f
+            updateDownloadText = "正在连接下载服务器…"
+            try {
+                val target = File(File(context.cacheDir, "updates"), asset.name)
+                val file = withContext(Dispatchers.IO) {
+                    UpdateChecker.downloadAsset(
+                        downloadUrl = asset.downloadUrl,
+                        destination = target,
+                        expectedSize = asset.sizeBytes,
+                    ) { downloaded, total ->
+                        val fraction = if (total > 0) (downloaded.toFloat() / total.toFloat()).coerceIn(0f, 1f) else null
+                        val label = if (total > 0) {
+                            "正在下载安装包 · ${Formatter.formatShortFileSize(context, downloaded)} / ${Formatter.formatShortFileSize(context, total)}"
+                        } else {
+                            "正在下载安装包 · ${Formatter.formatShortFileSize(context, downloaded)}"
+                        }
+                        scope.launch {
+                            updateDownloadProgress = fraction
+                            updateDownloadText = label
+                        }
+                    }
+                }
+                updateDownloadedApk = file
+                updateDownloadProgress = 1f
+                updateDownloadText = "安装包已就绪，正在拉起系统安装器…"
+                installDownloadedApk(file)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                updateDownloadError = error.message ?: "下载安装包失败"
+                updateDownloadText = ""
+                updateDownloadProgress = null
+            } finally {
+                updateDownloading = false
+            }
+        }
+    }
+
+    fun installDownloadedApk(file: File) {
+        if (!file.isFile) {
+            updateDownloadError = "安装包文件不存在，请重新下载"
+            updateDownloadedApk = null
+            return
+        }
+        if (!context.packageManager.canRequestPackageInstalls()) {
+            notice = "请先允许「存储空间隔离」安装未知应用，授权后返回点击立即安装"
+            val intent = Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:${context.packageName}"),
+            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            runCatching { context.startActivity(intent) }
+                .onFailure { updateDownloadError = "无法打开安装权限设置页：${it.message}" }
+            return
+        }
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        runCatching { context.startActivity(intent) }
+            .onFailure { updateDownloadError = "无法拉起系统安装器：${it.message}" }
+    }
+
+    fun downloadZygiskModule(info: UpdateInfo) {
+        val asset = info.zygiskAsset ?: return
+        if (updateDownloading) return
+        updateDownloadJob?.cancel()
+        updateDownloadJob = scope.launch {
+            updateDownloading = true
+            updateDownloadError = ""
+            updateDownloadProgress = 0f
+            updateDownloadText = "正在下载 Zygisk 模块…"
+            try {
+                val cached = File(File(context.cacheDir, "updates"), asset.name)
+                val file = withContext(Dispatchers.IO) {
+                    UpdateChecker.downloadAsset(
+                        downloadUrl = asset.downloadUrl,
+                        destination = cached,
+                        expectedSize = asset.sizeBytes,
+                    ) { downloaded, total ->
+                        val fraction = if (total > 0) (downloaded.toFloat() / total.toFloat()).coerceIn(0f, 1f) else null
+                        val label = if (total > 0) {
+                            "正在下载 Zygisk 模块 · ${Formatter.formatShortFileSize(context, downloaded)} / ${Formatter.formatShortFileSize(context, total)}"
+                        } else {
+                            "正在下载 Zygisk 模块 · ${Formatter.formatShortFileSize(context, downloaded)}"
+                        }
+                        scope.launch {
+                            updateDownloadProgress = fraction
+                            updateDownloadText = label
+                        }
+                    }
+                }
+                withContext(Dispatchers.IO) {
+                    val values = ContentValues().apply {
+                        put(MediaStore.Downloads.DISPLAY_NAME, asset.name)
+                        put(MediaStore.Downloads.MIME_TYPE, "application/zip")
+                        put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                        put(MediaStore.Downloads.IS_PENDING, 1)
+                    }
+                    val resolver = context.contentResolver
+                    val targetUri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                        ?: throw IOException("无法写入系统下载目录")
+                    try {
+                        resolver.openOutputStream(targetUri)?.use { out ->
+                            file.inputStream().use { input -> input.copyTo(out) }
+                        } ?: throw IOException("无法打开下载输出流")
+                        values.clear()
+                        values.put(MediaStore.Downloads.IS_PENDING, 0)
+                        resolver.update(targetUri, values, null, null)
+                    } catch (error: Throwable) {
+                        resolver.delete(targetUri, null, null)
+                        throw error
+                    }
+                }
+                updateDownloadProgress = 1f
+                updateDownloadText = "已保存到「下载/${asset.name}」，可在 KernelSU / Magisk 中刷入"
+                notice = "Zygisk 模块已保存到下载目录：${asset.name}"
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                updateDownloadError = error.message ?: "下载 Zygisk 模块失败"
+                updateDownloadText = ""
+                updateDownloadProgress = null
+            } finally {
+                updateDownloading = false
+            }
+        }
     }
 
     fun task(message: String? = null, action: suspend () -> Unit) {
@@ -295,6 +470,9 @@ class ManagerState(val context: Context, val client: DaemonClient, private val s
             }
         }
         scope.launch { runCatching { NewAppAutomation.sync(context, local.newAppDefaults.enabled) } }
+        if (!appsLoaded) {
+            scope.launch { runCatching { loadApps() } }
+        }
         busy = true
         try {
             try { loadConnected() }
@@ -307,14 +485,11 @@ class ManagerState(val context: Context, val client: DaemonClient, private val s
             AppLogger.w("ManagerState", "initial connection unavailable: $lastError", error)
         }
         finally { busy = false }
-        if (!appsLoaded) {
-            scope.launch { runCatching { loadApps() } }
-        }
         val configured = settings.takeUnless { it == ManagerSettings.getDefaultInstance() } ?: local.settings
         if (configured.updateCheckOnLaunch) {
             val repo = UpdateChecker.effectiveRepository(configured.updateRepository)
             scope.launch {
-                runCatching { performUpdateCheck(repo, configured.updateChannel == 1) }
+                runCatching { performUpdateCheck(repo, configured.updateChannel == 1, silent = true) }
                     .onFailure { updateError = it.message ?: "检查更新失败" }
             }
         }
@@ -359,34 +534,152 @@ class ManagerState(val context: Context, val client: DaemonClient, private val s
     suspend fun loadApps() = appLoadLock.withLock {
         appsLoading = true
         try {
-            val installed = withContext(Dispatchers.IO) {
-                context.packageManager.getInstalledPackages(android.content.pm.PackageManager.GET_PERMISSIONS).mapNotNull { info ->
+            val pm = context.packageManager
+            val localeTag = Locale.getDefault().toLanguageTag()
+            val labelPrefs = context.getSharedPreferences("app-label-cache", Context.MODE_PRIVATE)
+            val cachedLocale = labelPrefs.getString("__locale__", null)
+            val labelCache: Map<String, String> = if (cachedLocale == localeTag) {
+                labelPrefs.all.mapNotNull { (k, v) -> (v as? String)?.let { k to it } }.toMap()
+            } else {
+                emptyMap()
+            }
+            data class RawPkg(
+                val app: ApplicationInfo,
+                val lastUpdateTime: Long,
+                val system: Boolean,
+                val requestsStorage: Boolean,
+                val sharedUserId: String,
+                val cachedLabel: String?,
+            )
+            val rawList = withContext(Dispatchers.IO) {
+                pm.getInstalledPackages(android.content.pm.PackageManager.GET_PERMISSIONS).mapNotNull { info ->
                     val app = info.applicationInfo ?: return@mapNotNull null
                     if (app.uid / 100000 != userId) return@mapNotNull null
-                    LoadedApp(app, app.loadLabel(context.packageManager).toString(),
-                        app.flags and ApplicationInfo.FLAG_SYSTEM != 0,
-                        info.requestedPermissions?.any { it in storagePermissions } == true,
-                        info.sharedUserId.orEmpty())
-                }.sortedWith(compareBy<LoadedApp> { it.name.lowercase() }.thenBy { it.info.packageName })
+                    val entry = labelCache[app.packageName]
+                    val sep = entry?.indexOf('|') ?: -1
+                    val hit = if (sep > 0 && entry!!.substring(0, sep).toLongOrNull() == info.lastUpdateTime) {
+                        entry.substring(sep + 1)
+                    } else null
+                    RawPkg(
+                        app = app,
+                        lastUpdateTime = info.lastUpdateTime,
+                        system = app.flags and ApplicationInfo.FLAG_SYSTEM != 0,
+                        requestsStorage = info.requestedPermissions?.any { it in storagePermissions } == true,
+                        sharedUserId = info.sharedUserId.orEmpty(),
+                        cachedLabel = hit,
+                    )
+                }
             }
-            val cached = appIcons
+            val missingUser = rawList.filter { !it.system && it.cachedLabel == null }
+            val resolvedUserLabels: Map<String, String> = if (missingUser.isEmpty()) {
+                emptyMap()
+            } else {
+                withContext(Dispatchers.IO) {
+                    coroutineScope {
+                        val chunkSize = ((missingUser.size + 3) / 4).coerceAtLeast(1)
+                        missingUser.chunked(chunkSize).map { chunk ->
+                            async {
+                                chunk.associate { item ->
+                                    val label = runCatching { item.app.loadLabel(pm).toString() }
+                                        .getOrDefault(item.app.packageName)
+                                    item.app.packageName to label
+                                }
+                            }
+                        }.awaitAll().fold(HashMap<String, String>(missingUser.size)) { acc, part ->
+                            acc.putAll(part); acc
+                        }
+                    }
+                }
+            }
+            if (resolvedUserLabels.isNotEmpty() || cachedLocale != localeTag) {
+                val updateTimes = missingUser.associate { it.app.packageName to it.lastUpdateTime }
+                scope.launch(Dispatchers.IO) {
+                    val editor = labelPrefs.edit()
+                    if (cachedLocale != localeTag) {
+                        editor.clear()
+                        editor.putString("__locale__", localeTag)
+                    }
+                    for ((pkg, label) in resolvedUserLabels) {
+                        val ts = updateTimes[pkg] ?: 0L
+                        editor.putString(pkg, "$ts|$label")
+                    }
+                    editor.apply()
+                }
+            }
+            val installed = rawList.map { item ->
+                val name = item.cachedLabel
+                    ?: resolvedUserLabels[item.app.packageName]
+                    ?: item.app.nonLocalizedLabel?.toString()?.takeIf { it.isNotBlank() }
+                    ?: item.app.packageName
+                LoadedApp(item.app, name, item.system, item.requestsStorage, item.sharedUserId)
+            }.sortedWith(compareBy<LoadedApp> { it.name.lowercase() }.thenBy { it.info.packageName })
+
+            val cachedIcons = appIcons
             apps = installed.map { loaded ->
-                ManagedApp(loaded.name, loaded.info.packageName, loaded.info.uid, loaded.system, cached[loaded.info.packageName], loaded.requestsStorage, loaded.sharedUserId)
+                ManagedApp(loaded.name, loaded.info.packageName, loaded.info.uid, loaded.system, cachedIcons[loaded.info.packageName], loaded.requestsStorage, loaded.sharedUserId)
             }
             appsLoaded = true
+
+            // Resolve uncached system app labels in the background without blocking first render.
+            labelLoadJob?.cancel()
+            val missingSystem = rawList.filter { it.system && it.cachedLabel == null }
+            if (missingSystem.isNotEmpty()) {
+                labelLoadJob = scope.launch {
+                    val updatedLabels = withContext(Dispatchers.IO) {
+                        coroutineScope {
+                            val chunkSize = ((missingSystem.size + 3) / 4).coerceAtLeast(1)
+                            missingSystem.chunked(chunkSize).map { chunk ->
+                                async {
+                                    chunk.associate { item ->
+                                        val label = runCatching { item.app.loadLabel(pm).toString() }
+                                            .getOrDefault(item.app.packageName)
+                                        item.app.packageName to label
+                                    }
+                                }
+                            }.awaitAll().fold(HashMap<String, String>(missingSystem.size)) { acc, part ->
+                                acc.putAll(part); acc
+                            }
+                        }
+                    }
+                    if (updatedLabels.isNotEmpty()) {
+                        apps = apps.map { existing ->
+                            updatedLabels[existing.packageName]?.let { existing.copy(name = it) } ?: existing
+                        }.sortedWith(compareBy<ManagedApp> { it.name.lowercase() }.thenBy { it.packageName })
+                        val updateTimes = missingSystem.associate { it.app.packageName to it.lastUpdateTime }
+                        withContext(Dispatchers.IO) {
+                            val editor = labelPrefs.edit().putString("__locale__", localeTag)
+                            for ((pkg, label) in updatedLabels) {
+                                editor.putString(pkg, "${updateTimes[pkg] ?: 0L}|$label")
+                            }
+                            editor.apply()
+                        }
+                    }
+                }
+            }
+
+            // Preload user app icons concurrently; system app icons load on demand via ensureIconsForPackages.
             iconLoadJob?.cancel()
-            val prioritized = installed.filter { !it.system } + installed.filter { it.system }
+            val userApps = installed.filter { !it.system }
             iconLoadJob = scope.launch {
-                for (batch in prioritized.chunked(16)) {
+                for (batch in userApps.chunked(24)) {
                     val toDecode = batch.filter { it.info.packageName !in appIcons }
                     if (toDecode.isEmpty()) continue
                     val icons = withContext(Dispatchers.IO) {
-                        buildMap<String, ImageBitmap> {
-                            for (loaded in toDecode) {
-                                val bmp = runCatching {
-                                    loaded.info.loadIcon(context.packageManager).toBitmap(96, 96).asImageBitmap()
-                                }.getOrNull()
-                                if (bmp != null) put(loaded.info.packageName, bmp)
+                        coroutineScope {
+                            val chunkSize = ((toDecode.size + 3) / 4).coerceAtLeast(1)
+                            toDecode.chunked(chunkSize).map { chunk ->
+                                async {
+                                    buildMap<String, ImageBitmap> {
+                                        for (loaded in chunk) {
+                                            val bmp = runCatching {
+                                                loaded.info.loadIcon(pm).toBitmap(96, 96).asImageBitmap()
+                                            }.getOrNull()
+                                            if (bmp != null) put(loaded.info.packageName, bmp)
+                                        }
+                                    }
+                                }
+                            }.awaitAll().fold(HashMap<String, ImageBitmap>(toDecode.size)) { acc, part ->
+                                acc.putAll(part); acc
                             }
                         }
                     }
@@ -955,20 +1248,29 @@ class ManagerState(val context: Context, val client: DaemonClient, private val s
     }
 
     fun checkForUpdates(repository: String, prerelease: Boolean) =
-        task { performUpdateCheck(repository, prerelease) }
+        task { performUpdateCheck(repository, prerelease, silent = false) }
 
-    private suspend fun performUpdateCheck(repository: String, prerelease: Boolean) {
+    private suspend fun performUpdateCheck(repository: String, prerelease: Boolean, silent: Boolean = false) {
         val packageInfo = context.packageManager.getPackageInfo(context.packageName, 0)
         val effectiveRepository = UpdateChecker.effectiveRepository(repository)
         updateError = ""
-        updateInfo = withContext(Dispatchers.IO) {
+        updateDownloadError = ""
+        updateDownloadedApk = null
+        updateDownloadText = ""
+        updateDownloadProgress = null
+        val found = withContext(Dispatchers.IO) {
             UpdateChecker.check(
                 effectiveRepository,
                 prerelease,
                 packageInfo.versionName ?: "0",
             )
         }
-        notice = updateInfo?.let { "发现新版本 ${it.version}" } ?: "当前已是最新版本"
+        updateInfo = found
+        if (found != null) {
+            notice = "发现新版本 ${found.version}"
+        } else if (!silent) {
+            notice = "当前已是最新版本"
+        }
     }
 
     fun setNewAppDefaults(enabled: Boolean, ids: Set<String>) = task("新应用自动配置已保存") {

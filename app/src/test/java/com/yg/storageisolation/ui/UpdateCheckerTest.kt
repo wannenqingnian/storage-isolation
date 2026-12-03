@@ -33,6 +33,18 @@ class UpdateCheckerTest {
         assertFalse(UpdateChecker.isNewer("1.2.0-beta", "1.2.0"))
     }
 
+    @Test fun `asset selection prefers compact apk and zygisk zip`() {
+        val assets = listOf(
+            UpdateAsset("storage-isolation-1.3.0-debug.apk", "https://github.com/o/r/releases/download/v1.3.0/debug.apk", 5_000_000L),
+            UpdateAsset("storage-isolation-1.3.0-compact.apk", "https://github.com/o/r/releases/download/v1.3.0/compact.apk", 4_400_000L),
+            UpdateAsset("yg-storage-isolation-0.8.8.zip", "https://github.com/o/r/releases/download/v1.3.0/yg-storage-isolation-0.8.8.zip", 2_100_000L),
+            UpdateAsset("notes.txt", "https://github.com/o/r/releases/download/v1.3.0/notes.txt", 1024L),
+        )
+        val (apk, zygisk) = UpdateChecker.selectAssets(assets)
+        assertEquals("storage-isolation-1.3.0-compact.apk", apk?.name)
+        assertEquals("yg-storage-isolation-0.8.8.zip", zygisk?.name)
+    }
+
     @Test fun `backup validation rejects non normalized repository`() {
         val invalid = ManagerBackup.newBuilder().setFormatVersion(1)
             .setSettings(ManagerSettings.newBuilder()

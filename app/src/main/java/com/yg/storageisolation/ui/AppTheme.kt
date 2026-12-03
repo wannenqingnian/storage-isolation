@@ -3,7 +3,9 @@ package com.yg.storageisolation.ui
 
 import android.app.Activity
 import android.content.ContextWrapper
+import android.graphics.drawable.ColorDrawable
 import android.os.Build
+import android.view.WindowManager
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -16,8 +18,11 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -452,13 +457,32 @@ internal fun SyncSystemBarsEffect(dark: Boolean) {
     val view = LocalView.current
     if (view.isInEditMode) return
     SideEffect {
-        val window = (view.parent as? DialogWindowProvider)?.window
+        val dialogWindow = (view.parent as? DialogWindowProvider)?.window
+        val window = dialogWindow
             ?: generateSequence(view.context) { (it as? ContextWrapper)?.baseContext }
                 .filterIsInstance<Activity>()
                 .firstOrNull()
                 ?.window
             ?: return@SideEffect
         WindowCompat.setDecorFitsSystemWindows(window, false)
+        if (dialogWindow != null) {
+            window.setBackgroundDrawable(ColorDrawable(android.graphics.Color.TRANSPARENT))
+            window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            window.setDimAmount(0f)
+            window.setLayout(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.MATCH_PARENT,
+            )
+            val attrs = window.attributes
+            if (Build.VERSION.SDK_INT >= 30) {
+                attrs.layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            } else if (Build.VERSION.SDK_INT >= 28) {
+                attrs.layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+            window.attributes = attrs
+        }
         @Suppress("DEPRECATION")
         window.statusBarColor = android.graphics.Color.TRANSPARENT
         @Suppress("DEPRECATION")
@@ -515,6 +539,8 @@ internal fun LiquidGlassBackdrop(modifier: Modifier = Modifier) {
     Canvas(modifier.fillMaxSize()) {
         val w = size.width
         val h = size.height
+        // Opaque base prevents translucent Dialog windows from bleeding underlying screens through.
+        drawRect(color = bg)
         val baseGradient = if (glass.dark) {
             listOf(bg, surfaceContainer, bg)
         } else {
@@ -522,9 +548,9 @@ internal fun LiquidGlassBackdrop(modifier: Modifier = Modifier) {
         }
         drawRect(Brush.linearGradient(colors = baseGradient, start = Offset.Zero, end = Offset(w, h)))
 
-        val orbAlphaA = if (glass.dark) 0.30f else 0.34f
-        val orbAlphaB = if (glass.dark) 0.24f else 0.28f
-        val orbAlphaC = if (glass.dark) 0.20f else 0.24f
+        val orbAlphaA = if (glass.dark) 0.42f else 0.44f
+        val orbAlphaB = if (glass.dark) 0.34f else 0.38f
+        val orbAlphaC = if (glass.dark) 0.28f else 0.32f
         val glowA = if (glass.dark) primaryContainer else primary
         val glowB = secondary
         val glowC = tertiary
@@ -704,20 +730,20 @@ internal fun SectionCard(
         Brush.verticalGradient(
             colors = when {
                 glass.dark && highlighted -> listOf(
-                    scheme.primaryContainer.copy(alpha = 0.50f),
-                    scheme.surfaceContainer.copy(alpha = 0.44f),
+                    scheme.primaryContainer.copy(alpha = 0.38f),
+                    scheme.surfaceContainer.copy(alpha = 0.26f),
                 )
                 glass.dark -> listOf(
-                    scheme.surfaceContainerHigh.copy(alpha = 0.58f),
-                    scheme.surface.copy(alpha = 0.42f),
+                    scheme.surfaceContainerHigh.copy(alpha = 0.42f),
+                    scheme.surface.copy(alpha = 0.26f),
                 )
                 highlighted -> listOf(
-                    scheme.primaryContainer.copy(alpha = 0.56f),
-                    Color.White.copy(alpha = 0.72f),
+                    scheme.primaryContainer.copy(alpha = 0.44f),
+                    Color.White.copy(alpha = 0.50f),
                 )
                 else -> listOf(
-                    Color.White.copy(alpha = 0.82f),
-                    scheme.surface.copy(alpha = 0.62f),
+                    Color.White.copy(alpha = 0.62f),
+                    scheme.surface.copy(alpha = 0.40f),
                 )
             },
         )
@@ -765,10 +791,21 @@ internal fun Page(
     listState: LazyListState = rememberLazyListState(),
     content: LazyListScope.() -> Unit,
 ) {
+    val glass = LocalGlassStyle.current
+    val bottomInset = if (glass.enabled) {
+        WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 96.dp
+    } else {
+        12.dp
+    }
     LazyColumn(
         state = listState,
         modifier = Modifier.widthIn(max = 860.dp).fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = horizontalPadding, vertical = 12.dp),
+        contentPadding = PaddingValues(
+            start = horizontalPadding,
+            top = 12.dp,
+            end = horizontalPadding,
+            bottom = bottomInset,
+        ),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         content = content,
     )

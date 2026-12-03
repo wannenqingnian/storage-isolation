@@ -69,6 +69,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -191,126 +192,97 @@ fun ManagerScreens(state: ManagerState) {
         else -> tabs.firstOrNull { it.first == page }?.second ?: "存储空间隔离"
     }
     val glass = LocalGlassStyle.current
-    Box(Modifier.fillMaxSize()) {
-        LiquidGlassBackdrop()
-        Scaffold(
-            containerColor = if (glass.enabled) Color.Transparent else MaterialTheme.colorScheme.background,
-            topBar = {
-                Column(
-                    modifier = if (glass.enabled) {
-                        Modifier.fillMaxWidth().background(glassTopBarBrush())
-                    } else {
-                        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)
-                    },
-                ) {
-                    TopAppBar(
-                        colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = Color.Transparent,
-                            titleContentColor = MaterialTheme.colorScheme.onSurface,
-                        ),
-                        title = {
-                            Column {
-                                AppText(
-                                    title,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+    val backdrop = rememberGlassBackdrop()
+    CompositionLocalProvider(LocalGlassBackdrop provides if (glass.enabled) backdrop else null) {
+        Box(Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxSize().glassBackdropSource(backdrop, glass.enabled)) {
+                LiquidGlassBackdrop()
+                Scaffold(
+                    containerColor = if (glass.enabled) Color.Transparent else MaterialTheme.colorScheme.background,
+                    topBar = {
+                        if (!glass.enabled) {
+                            Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)) {
+                                TopAppBar(
+                                    colors = TopAppBarDefaults.topAppBarColors(
+                                        containerColor = Color.Transparent,
+                                        titleContentColor = MaterialTheme.colorScheme.onSurface,
+                                    ),
+                                    title = {
+                                        Column {
+                                            AppText(
+                                                title,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            if (page == "detail" && app != null) {
+                                                AppText(
+                                                    app.packageName,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
+                                        }
+                                    },
+                                    navigationIcon = {
+                                        if (secondary) IconButton(onClick = { back() }) { Glyph("back", "返回") }
+                                    },
+                                    actions = {
+                                        if (page != "monitor") {
+                                            IconButton(onClick = { state.refresh() }, enabled = state.connected && !state.busy) {
+                                                Glyph("refresh", "刷新状态")
+                                            }
+                                        }
+                                    },
                                 )
-                                if (page == "detail" && app != null) {
-                                    AppText(
-                                        app.packageName,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
+                                HorizontalDivider(color = LocalStatusPalette.current.cardBorder.copy(alpha = 0.65f))
+                            }
+                        } else {
+                            // Reserve exact TopAppBar height while the real-time Liquid Glass bar floats above.
+                            TopAppBar(
+                                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
+                                title = {},
+                            )
+                        }
+                    },
+                    bottomBar = {
+                        if (!secondary && !glass.enabled) {
+                            NavigationBar(
+                                containerColor = MaterialTheme.colorScheme.surface,
+                                tonalElevation = 0.dp,
+                            ) {
+                                for ((key, label) in tabs) {
+                                    NavigationBarItem(
+                                        selected = page == key,
+                                        onClick = { page = key },
+                                        icon = { Glyph(key, null) },
+                                        label = { AppText(label) },
                                     )
                                 }
                             }
-                        },
-                        navigationIcon = {
-                            if (secondary) IconButton(onClick = { back() }) { Glyph("back", "返回") }
-                        },
-                        actions = {
-                            if (page != "monitor") {
-                                IconButton(onClick = { state.refresh() }, enabled = state.connected && !state.busy) {
-                                    Glyph("refresh", "刷新状态")
-                                }
-                            }
-                        },
-                    )
-                    HorizontalDivider(
-                        color = if (glass.enabled) {
-                            Color.White.copy(alpha = if (glass.dark) 0.14f else 0.55f)
-                        } else {
-                            LocalStatusPalette.current.cardBorder.copy(alpha = 0.65f)
-                        },
-                    )
-                }
-            },
-            bottomBar = {
-                if (!secondary) {
-                    if (glass.enabled) {
-                        val dockShape = RoundedCornerShape(28.dp)
-                        val dockBrush = glassDockBrush()
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .navigationBarsPadding()
-                                .padding(horizontal = 16.dp, vertical = 10.dp),
-                        ) {
-                            Surface(
-                                shape = dockShape,
-                                color = Color.Transparent,
-                                contentColor = MaterialTheme.colorScheme.onSurface,
-                                border = glassSpecularBorder(),
-                            ) {
-                                Box(Modifier.fillMaxWidth().background(dockBrush)) {
-                                    NavigationBar(
-                                        containerColor = Color.Transparent,
-                                        tonalElevation = 0.dp,
-                                        windowInsets = WindowInsets(0),
-                                    ) {
-                                        for ((key, label) in tabs) {
-                                            NavigationBarItem(
-                                                selected = page == key,
-                                                onClick = { page = key },
-                                                icon = { Glyph(key, null) },
-                                                label = { AppText(label) },
-                                                colors = NavigationBarItemDefaults.colors(
-                                                    indicatorColor = MaterialTheme.colorScheme.primary.copy(
-                                                        alpha = if (glass.dark) 0.26f else 0.16f,
-                                                    ),
-                                                ),
-                                            )
-                                        }
-                                    }
-                                }
-                            }
                         }
-                    } else {
-                        NavigationBar(
-                            containerColor = MaterialTheme.colorScheme.surface,
-                            tonalElevation = 0.dp,
-                        ) {
-                            for ((key, label) in tabs) {
-                                NavigationBarItem(
-                                    selected = page == key,
-                                    onClick = { page = key },
-                                    icon = { Glyph(key, null) },
-                                    label = { AppText(label) },
-                                )
-                            }
-                        }
-                    }
-                }
-            },
-            snackbarHost = { SnackbarHost(snackbars) },
-        ) { padding ->
-        Column(Modifier.padding(padding).fillMaxSize()) {
-            if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-                pageStates.SaveableStateProvider(if (page == "detail") "$page:$selectedUserId:$selectedPackage" else page) {
-                    when (page) {
+                    },
+                    snackbarHost = {
+                        SnackbarHost(
+                            snackbars,
+                            modifier = if (glass.enabled && !secondary) Modifier.navigationBarsPadding().padding(bottom = 84.dp) else Modifier,
+                        )
+                    },
+                ) { padding ->
+                    Column(
+                        Modifier
+                            .padding(
+                                top = padding.calculateTopPadding(),
+                                bottom = if (glass.enabled) 0.dp else padding.calculateBottomPadding(),
+                            )
+                            .fillMaxSize(),
+                    ) {
+                        if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                            pageStates.SaveableStateProvider(if (page == "detail") "$page:$selectedUserId:$selectedPackage" else page) {
+                                when (page) {
                         "overview" -> Overview(
                             state = state,
                             openApps = { page = "apps" },
@@ -359,7 +331,69 @@ fun ManagerScreens(state: ManagerState) {
                 }
             }
         }
-    }
+                }
+            }
+            if (glass.enabled) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .liquidGlassSurface(
+                            shape = RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp),
+                            blurRadius = 16.dp,
+                            refractionHeight = 14.dp,
+                            refractionAmount = 16.dp,
+                            chromaticAberration = true,
+                            tintAlpha = if (glass.dark) 0.24f else 0.30f,
+                            elevation = 8.dp,
+                        ),
+                ) {
+                    TopAppBar(
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = Color.Transparent,
+                            titleContentColor = MaterialTheme.colorScheme.onSurface,
+                        ),
+                        title = {
+                            Column {
+                                AppText(
+                                    title,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (page == "detail" && app != null) {
+                                    AppText(
+                                        app.packageName,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        },
+                        navigationIcon = {
+                            if (secondary) IconButton(onClick = { back() }) { Glyph("back", "返回") }
+                        },
+                        actions = {
+                            if (page != "monitor") {
+                                IconButton(onClick = { state.refresh() }, enabled = state.connected && !state.busy) {
+                                    Glyph("refresh", "刷新状态")
+                                }
+                            }
+                        },
+                    )
+                }
+                if (!secondary) {
+                    LiquidGlassFloatingDock(
+                        tabs = tabs,
+                        selectedKey = page,
+                        onSelect = { page = it },
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    )
+                }
+            }
+        }
     }
     FileDialogs(state)
     state.pendingPolicySync?.let { (source, candidates) ->
@@ -414,24 +448,111 @@ fun ManagerScreens(state: ManagerState) {
         )
     }
     state.updateInfo?.let { update ->
+        val apkAsset = update.apkAsset
+        val zygiskAsset = update.zygiskAsset
+        val downloadedApk = state.updateDownloadedApk
         AlertDialog(
-            onDismissRequest = state::dismissUpdate,
+            onDismissRequest = { if (!state.updateDownloading) state.dismissUpdate() },
             title = { AppText("发现新版本 ${update.version}") },
             text = {
-                SelectionContainer {
-                    AppText(
-                        update.notes.ifBlank { "请查看发布页获取更新内容。" },
-                        Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
-                    )
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SelectionContainer {
+                        AppText(
+                            update.notes.ifBlank { "请查看发布页获取更新内容。" },
+                            Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState()),
+                        )
+                    }
+                    if (apkAsset != null) {
+                        val sizeText = if (apkAsset.sizeBytes > 0) {
+                            " · ${Formatter.formatShortFileSize(context, apkAsset.sizeBytes)}"
+                        } else ""
+                        AppText(
+                            "安装包：${apkAsset.name}$sizeText",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (state.updateDownloading || state.updateDownloadProgress != null) {
+                        val progress = state.updateDownloadProgress
+                        if (progress != null) {
+                            LinearProgressIndicator(
+                                progress = { progress },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        } else {
+                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        }
+                    }
+                    if (state.updateDownloadText.isNotEmpty()) {
+                        AppText(
+                            state.updateDownloadText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    if (state.updateDownloadError.isNotEmpty()) {
+                        AppText(
+                            state.updateDownloadError,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (zygiskAsset != null) {
+                            OutlinedButton(
+                                onClick = { state.downloadZygiskModule(update) },
+                                enabled = !state.updateDownloading,
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                AppText("下载 Zygisk 模块", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                        TextButton(
+                            onClick = {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(update.releaseUrl)))
+                            },
+                        ) { AppText("打开发布页") }
+                    }
                 }
             },
             confirmButton = {
-                Button(onClick = {
-                    state.dismissUpdate()
-                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(update.releaseUrl)))
-                }) { AppText("打开发布页") }
+                if (apkAsset != null) {
+                    Button(
+                        onClick = {
+                            if (downloadedApk != null && downloadedApk.isFile) {
+                                state.installDownloadedApk(downloadedApk)
+                            } else {
+                                state.downloadAndInstallUpdate(update)
+                            }
+                        },
+                        enabled = !state.updateDownloading,
+                    ) {
+                        AppText(
+                            when {
+                                state.updateDownloading -> "下载中…"
+                                downloadedApk != null && downloadedApk.isFile -> "立即安装"
+                                else -> "下载并安装"
+                            },
+                        )
+                    }
+                } else {
+                    Button(onClick = {
+                        state.dismissUpdate()
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(update.releaseUrl)))
+                    }) { AppText("打开发布页") }
+                }
             },
-            dismissButton = { TextButton(onClick = state::dismissUpdate) { AppText("稍后") } },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        if (state.updateDownloading) state.cancelUpdateDownload()
+                        else state.dismissUpdate()
+                    },
+                ) { AppText(if (state.updateDownloading) "取消下载" else "稍后") }
+            },
         )
     }
     val importing = state.importPreview
@@ -2825,7 +2946,11 @@ private fun AppearanceSettingsPage(state: ManagerState, initial: ManagerSettings
     ) {
         SectionCard {
             Heading("外观主题")
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            @OptIn(ExperimentalLayoutApi::class)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
                 for ((value, label) in listOf(0 to "跟随系统", 1 to "浅色", 2 to "深色", 3 to "液态玻璃")) {
                     FilterChip(themeMode == value, { themeMode = value }, label = { AppText(label) })
                 }
@@ -2928,7 +3053,11 @@ private fun AppearanceSettingsPage(state: ManagerState, initial: ManagerSettings
         }
         SectionCard {
             Heading("界面语言")
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            @OptIn(ExperimentalLayoutApi::class)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
                 for ((value, label) in listOf(0 to "跟随系统", 1 to "简体中文", 2 to "English")) {
                     FilterChip(languageMode == value, { languageMode = value }, label = { AppText(label) })
                 }
@@ -2936,7 +3065,11 @@ private fun AppearanceSettingsPage(state: ManagerState, initial: ManagerSettings
         }
         SectionCard {
             Heading("页面缩放")
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            @OptIn(ExperimentalLayoutApi::class)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
                 for (value in listOf(0.85f, 1f, 1.15f, 1.3f)) {
                     FilterChip(uiScale == value, { uiScale = value }, label = { AppText("${kotlin.math.round(value * 100f).toInt()}%") })
                 }
@@ -3087,7 +3220,11 @@ private fun CompatSettingsPage(state: ManagerState, initial: ManagerSettings, cl
         }
         SectionCard {
             Heading("监视记录保留期限")
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            @OptIn(ExperimentalLayoutApi::class)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
                 for ((value, label) in listOf(
                     MonitorRetention.MONITOR_RETENTION_DEFAULT to "7 天",
                     MonitorRetention.MONITOR_RETENTION_ONE_HOUR to "1 小时",
