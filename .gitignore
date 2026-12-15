@@ -23,6 +23,7 @@ analysis/
 *.zip
 *.log
 *.bak
+*.webp
 
 # Internal handover, reverse-engineering & test verification logs (kept local only)
 docs/*
